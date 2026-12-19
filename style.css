@@ -56,14 +56,17 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .stock-value-hero .stock-value-grid p{margin-bottom:.3rem}
 .stock-value-hero small{margin-top:.8rem}
 
-.bill-row{border-top:1px solid var(--line);margin-top:.65rem;padding-top:.65rem}
-.bill-row h3{margin:0;font-size:1rem;overflow-wrap:anywhere}
-.bill-title{display:grid;grid-template-columns:1.15rem minmax(0,1fr);align-items:start;gap:.45rem}
-.bill-status{display:grid;place-items:center;width:1.1rem;height:1.1rem;border-radius:50%;border:1px solid var(--muted);color:var(--accent);line-height:1;font-weight:750;margin-top:.12rem}
-.bill-status.is-done{background:transparent;border-color:transparent;color:#962b23}
-.bill-detail{display:block;margin:.15rem 0 0 1.6rem;color:var(--muted)}
-.bill-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .32rem;margin-top:.28rem;margin-left:1.6rem}
-.bill-frequency{color:var(--muted);white-space:nowrap;margin-right:.08rem}
-.bill-actions button{flex:0 0 auto;min-height:36px;font-size:.77rem;padding:.28rem .45rem;white-space:nowrap}
+.bill-guide{margin-block:.35rem}
+.bill-row{display:grid;grid-template-columns:2rem minmax(0,1fr) minmax(0,max-content) 2rem;align-items:center;gap:.32rem;border-top:1px solid var(--line);min-height:2.6rem}
+.bill-row:first-of-type{margin-top:.55rem}
+.bill-row h3{margin:0;font-size:.91rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bill-row .bill-status{position:relative;display:grid;place-items:center;justify-self:center;width:1.18rem;height:1.18rem;min-height:0;margin:0;padding:0;background:transparent;border-radius:50%;border:1px solid var(--muted);color:var(--accent);line-height:1;font-weight:800;font-size:1.27rem}
+.bill-row button.bill-status::before{content:'';position:absolute;inset:-.48rem}
+.bill-row .bill-status.is-done{border-color:transparent;color:#962b23}
+.bill-row .bill-amount{font-size:.81rem;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:36vw;text-align:right}
+.bill-row button.bill-more{min-height:2.1rem;padding:0;font-size:1.1rem;line-height:1}
+.bill-hidden summary{padding:.55rem 0;color:var(--accent);cursor:pointer;font-size:.88rem}
+#bill-menu{padding:1rem}
+#bill-menu-heading{overflow-wrap:anywhere}
 #bill-paste{display:block;width:100%;margin-top:.35rem;border:1px solid var(--line);border-radius:.55rem;padding:.65rem;font:inherit;color:inherit;background:var(--panel);resize:vertical}
 

@@ -138,7 +138,9 @@ function validateBills(db,out){
  for(const b of bills){
   req(b&&str(b.id,80,1)&&!byId.has(b.id)&&str(b.name,60,1)&&b.name.trim()&&monthOk(b.start)&&typeof b.repeat==='boolean'&&
    (b.end===null||(b.repeat&&monthOk(b.end)&&b.end>=b.start))&&(b.amount===null||int(b.amount,1))&&typeof b.track==='boolean','帳單名稱、月份或金額不正確。');
-  const item={id:b.id,name:b.name.trim(),start:b.start,repeat:b.repeat,end:b.end,amount:b.amount,track:b.track};
+  const skips=b.skips===undefined?[]:b.skips;
+  req(Array.isArray(skips)&&skips.length<=1500&&skips.every(m=>monthOk(m))&&new Set(skips).size===skips.length,'帳單略過月份不正確。');
+  const item={id:b.id,name:b.name.trim(),start:b.start,repeat:b.repeat,end:b.end,amount:b.amount,track:b.track,...(skips.length?{skips:[...skips]}:{})};
   byId.set(item.id,item);out.bills.push(item);
  }
  for(const c of checks){
