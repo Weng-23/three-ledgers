@@ -50,13 +50,13 @@ function billsPanel(month){
  const entries=C.billsFor(db,month),hidden=entries.filter(b=>b.skips?.includes(month));
  const list=entries.filter(b=>!b.skips?.includes(month)),done=list.filter(x=>x.complete).length;
  return '<section class="panel bills-panel"><div class="between"><h2>個人帳單清單</h2><span class="tag">'+done+'／'+list.length+' 已完成</span></div>'+
- '<p class="hint bill-guide">點左邊可記支出或只打勾；編輯及移除在「⋯」。</p>'+
+ '<p class="hint bill-guide">點左邊的圈勾選；記支出、編輯或移除在「⋯」。</p>'+
  '<div class="twocol"><button class="primary" type="button" data-bill-new>＋ 新增項目</button><button class="plain" type="button" data-bill-import>批次貼上</button></div>'+
  (list.length?list.map(b=>{
   const name=H(b.name),id=H(b.id),status=b.complete?'已完成':'待完成';
   const cls='bill-status'+(b.complete?' is-done':''),mark=b.complete?'✓':'';
   const check=b.entry?'<span class="'+cls+'" role="img" aria-label="'+status+'">'+mark+'</span>':
-   '<button class="'+cls+'" type="button" data-bill-quick="'+id+'" aria-haspopup="dialog" aria-label="'+name+'：'+(b.complete?'已完成，選擇操作':'選擇如何完成')+'">'+mark+'</button>';
+   '<button class="'+cls+'" type="button" data-bill-toggle="'+id+'" aria-pressed="'+b.complete+'" aria-label="'+name+'：'+(b.complete?'取消完成':'標為完成')+'">'+mark+'</button>';
   const amt=b.actual??b.amount;
   return '<article class="bill-row">'+check+'<h3 title="'+name+'">'+name+'</h3><span class="bill-amount" title="'+(b.actual!==null?'實際支出':amt===null?'金額未填':'預計金額')+'">'+(amt===null?'—':val(amt))+'</span>'+
   '<button class="plain bill-more" type="button" data-bill-menu="'+id+'" aria-label="'+name+'：更多操作" aria-haspopup="dialog">⋯</button></article>';
@@ -430,11 +430,10 @@ function saveBills(){
   $('edit').close();render();flash('已新增 '+news.length+' 項'+(entries.length>news.length?'，略過同名項目':''));return;
  }else{
   const month=edit.month,item=C.billsFor(db,month).find(b=>b.id===edit.id),date=$('bill-date').value;
-  if(!item||item.entry||item.track||item.skips?.includes(month))throw Error('這個項目不需再新增支出。');
+  if(!item||item.complete||item.track)throw Error('這個項目不需再新增支出。');
   if(date.slice(0,7)!==month||date>today())throw Error('請填本月的實際支出日期，不能填未來日期。');
   const seq=nextSeq(),r={id:idFor(seq),seq,date,type:'out',cat:$('bill-cat').value,amount:C.money($('bill-paid').value),note:edit.name};
-  const otherChecks=db.billChecks.filter(x=>x.id!==item.id||x.month!==month);
-  save({...db,personal:[...db.personal,r],billChecks:[...otherChecks,{id:item.id,month,entry:r.id}]});
+  save({...db,personal:[...db.personal,r],billChecks:[...db.billChecks,{id:item.id,month,entry:r.id}]});
   $('edit').close();render();flash('已記支出並標為完成');return;
  }
  $('edit').close();render();flash('已更新帳單清單');
@@ -443,19 +442,16 @@ function nextMonth(month){
  const d=new Date(month+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString().slice(0,7);
 }
 function billAction(b){
- const month=billMonth(),id=b.dataset.billToggle||b.dataset.billEdit||b.dataset.billPay||b.dataset.billMenu||b.dataset.billQuick;
+ const month=billMonth(),id=b.dataset.billToggle||b.dataset.billEdit||b.dataset.billPay||b.dataset.billMenu;
  const item=id?C.billsFor(db,month).find(x=>x.id===id):null;
- if((b.dataset.billMenu||b.dataset.billQuick)&&item){
-  const quick=!!b.dataset.billQuick;
+ if(b.dataset.billMenu&&item){
   const display=item.actual??item.amount,id=H(item.id);
   $('bill-menu-heading').textContent=item.name;
-  $('bill-menu-detail').textContent=(display===null?'金額未填':(item.actual!==null?'已記支出 ':'預計金額 ')+val(display))+' · '+(item.repeat?'每月':'單次')+(item.track?' · 只追蹤':'')+
-   (quick&&!item.track?'。已在個人帳記過的款項，請勿再記一次。':'');
+  $('bill-menu-detail').textContent=(display===null?'金額未填':(item.actual!==null?'已記支出 ':'預計金額 ')+val(display))+' · '+(item.repeat?'每月':'單次')+(item.track?' · 只追蹤':'');
   $('bill-menu-actions').innerHTML=
-   (item.entry?'<button class="plain full" type="button" data-bill-entry="'+H(item.entry)+'">看已記支出</button>':!item.track?'<button class="primary full" type="button" data-bill-pay="'+id+'">'+(quick||item.complete?'確認金額並記支出':'記支出')+'</button>':'')+
-   (quick&&!item.entry?'<button class="plain full" type="button" data-bill-toggle="'+id+'">'+(item.complete?'取消勾選（不改支出）':item.track?'只打勾，不記支出':'已記過，只打勾')+'</button>':'')+
-   (quick?'':'<button class="plain full" type="button" data-bill-edit="'+id+'">編輯項目</button>'+
-   '<button class="plain full danger" type="button" data-bill-hide="'+id+'">從本月移除</button>');
+   (item.entry?'<button class="plain full" type="button" data-bill-entry="'+H(item.entry)+'">看已記支出</button>':!item.complete&&!item.track?'<button class="primary full" type="button" data-bill-pay="'+id+'">記支出</button>':'')+
+   '<button class="plain full" type="button" data-bill-edit="'+id+'">編輯項目</button>'+
+   '<button class="plain full danger" type="button" data-bill-hide="'+id+'">從本月移除</button>';
   $('bill-menu').showModal();return;
  }
  if(b.dataset.billHide||b.dataset.billRestore){
@@ -469,7 +465,7 @@ function billAction(b){
  if(Object.hasOwn(b.dataset,'billNew'))openBill();
  else if(Object.hasOwn(b.dataset,'billImport'))openBillImport();
  else if(b.dataset.billEdit&&item)openBill(item);
- else if(b.dataset.billPay&&item&&!item.entry&&!item.track&&!item.skips?.includes(month))openBillExpense(item);
+ else if(b.dataset.billPay&&item&&!item.complete&&!item.track)openBillExpense(item);
  else if(b.dataset.billEntry){tab='personal';months.personal=month;render();openForm('',b.dataset.billEntry);}
  else if(b.dataset.billToggle&&item&&!item.entry){
   const rest=db.billChecks.filter(x=>x.id!==id||x.month!==month);
