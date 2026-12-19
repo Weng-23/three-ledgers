@@ -61,7 +61,7 @@ function convertFx(f){
 
 const str=(s,max,minimum=0)=>typeof s==='string'&&s.length>=minimum&&s.length<=max;
 const cmp=(a,b)=>a.date.localeCompare(b.date)||a.seq-b.seq;
-function portfolio(xs,month=''){
+function portfolio(xs,month='',monthly=null){
  const map=new Map(); let realized=0,dividend=0,monthRealized=0,monthDividend=0;
  for(const t of [...xs].sort(cmp)){
   let p=map.get(t.code);
@@ -74,8 +74,9 @@ function portfolio(xs,month=''){
    const gain=t.qty*t.price-t.fee-allocated;
    p.shares-=t.qty;p.cost-=allocated;p.realized+=gain;realized+=gain;
    if(t.date.slice(0,7)===month)monthRealized+=gain;
+   const bucket=monthly?.get(t.date.slice(0,7));if(bucket)bucket.realized+=gain;
   }
-  if(t.type==='div'){p.dividend+=t.amount;dividend+=t.amount;if(t.date.slice(0,7)===month)monthDividend+=t.amount;}
+  if(t.type==='div'){p.dividend+=t.amount;dividend+=t.amount;if(t.date.slice(0,7)===month)monthDividend+=t.amount;const bucket=monthly?.get(t.date.slice(0,7));if(bucket)bucket.dividend+=t.amount;}
   if(t.type==='quote'){p.price=t.price;p.quoteDate=t.date;}
  }
  const holdings=[...map.values()].filter(p=>p.shares>0);
@@ -129,10 +130,29 @@ function validate(db){
  return out;
 }
 function cash(xs,month){
- const rows=xs.filter(x=>x.date.slice(0,7)===month).sort((a,b)=>cmp(b,a));
+ const rows=xs.filter(x=>x.date.slice(0,month.length)===month).sort((a,b)=>cmp(b,a));
  let income=0,out=0;const categories=new Map(),days=new Set();
  for(const x of rows){if(x.type==='in'){income+=x.amount;if(x.cat==='銷售')days.add(x.date);}else{out+=x.amount;categories.set(x.cat,(categories.get(x.cat)||0)+x.amount)}}
  return {income,out,net:income-out,rows,days:days.size,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
+}
+function annual(db,year){
+ req(typeof year==='string'&&/^[0-9]{4}$/.test(year),'請選擇有效的年度。');
+ const months=Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
+ const books=['stocks','jointStocks'].map(key=>{
+  const monthly=new Map(months.map(m=>[m,{realized:0,dividend:0}]));
+  // Compute sale cost using all earlier transactions, including preceding years.
+  portfolio(db[key].filter(t=>t.date.slice(0,4)<=year),'',monthly);
+  let realized=0,dividend=0;
+  for(const b of monthly.values()){realized+=b.realized;dividend+=b.dividend;}
+  req(Number.isSafeInteger(realized)&&Number.isSafeInteger(dividend),'年度投資金額超出範圍。');
+  return {realized,dividend,monthly};
+ });
+ const personal=cash(db.personal,year),stall=cash(db.stall,year),travel=personal.rows.filter(r=>r.travel).reduce((a,r)=>a+r.amount,0);
+ let put=0,take=0;for(const r of db.funding){if(r.date.slice(0,4)!==year)continue;if(r.type==='put')put+=r.amount;else take+=r.amount;}
+ const closed=db.closings.filter(x=>x.month.slice(0,4)===year).length;
+ return {personal,stall,travel,stocks:books[0],jointStocks:books[1],put,take,closed,months:months.map(month=>({
+  month,personal:cash(personal.rows,month),stall:cash(stall.rows,month),stocks:books[0].monthly.get(month),jointStocks:books[1].monthly.get(month)
+ }))};
 }
 function capital(xs,asOfMonth=''){
  const map=new Map();
@@ -250,6 +270,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,annual,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);

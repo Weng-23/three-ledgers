@@ -24,6 +24,7 @@ function travelPanel(rows){
  (trips.length?'<div class="stats">'+trips.map(([k,v])=>metric(H(k),val(v))).join('')+'</div>':'')+'</section>';
 }
 const metric=(name,v,t='')=>'<div class="stat"><span>'+name+'</span><b class="'+t+'">'+v+'</b></div>';
+let overviewMode='month',overviewYear=today().slice(0,4);
 let db=C.empty(),tab='overview',stockBook='investment',months={investment:today().slice(0,7),overview:today().slice(0,7),backup:today().slice(0,7),personal:today().slice(0,7),stall:today().slice(0,7),stocks:today().slice(0,7),jointStocks:today().slice(0,7)},edit=null,offline=false,badStorage=false,recovery=false,tt;
 try{const raw=localStorage.getItem(KEY);if(raw)try{db=C.validate(JSON.parse(raw))}catch{recovery=true;badStorage=true}}catch{badStorage=true}
 function flash(text){const e=$('notice');e.className='toast';e.textContent=text;clearTimeout(tt);tt=setTimeout(()=>{e.className='';e.textContent=''},3300)}
@@ -135,10 +136,36 @@ function investmentSummary(month,detail){
  book('stocks','個人股票',p,personal)+book('jointStocks','合資股票',j,joint,'<p class="hint">'+(set?'本月已確認結算。':'本月尚未確認結算。')+'</p>');
 }
 function investmentView(){return stockTabs()+monthbar()+investmentSummary(months.investment,true);}
+function overviewTabs(){
+ return '<div class="period-tabs" aria-label="統計期間">'+[['month','月結'],['year','年度統計']].map(([k,name])=>
+ '<button type="button" class="plain" data-period="'+k+'" aria-pressed="'+(overviewMode===k)+'">'+name+'</button>').join('')+'</div>';
+}
+function annualView(){
+ const years=new Set([today().slice(0,4),overviewYear]);
+ for(const key of ['personal','stall','stocks','jointStocks','funding'])for(const row of db[key])years.add(row.date.slice(0,4));
+ for(const row of db.closings)years.add(row.month.slice(0,4));
+ const y=overviewYear,a=C.annual(db,y),p=a.personal,s=a.stall;
+ const panel=(title,stats,note='')=>'<section class="panel"><h2>'+title+'</h2><div class="stats">'+stats+'</div>'+(note?'<p class="hint">'+note+'</p>':'')+'</section>';
+ const cashKPIs=(x,business)=>metric(business?'營業收入':'收入',val(x.income))+metric(business?'營業支出':'支出',val(x.out))+metric(business?'營業淨利':'結餘',val(x.net),css(x.net));
+ const stockKPIs=x=>metric('已實現損益',val(x.realized),css(x.realized,true))+metric('現金股息',val(x.dividend));
+ const brief=(label,n,cl)=>'<div><dt>'+label+'</dt><dd class="'+cl+'">'+val(n)+'</dd></div>';
+ return '<div class="annual-picker">'+sel('統計年度','overview-year',[...years].sort().reverse().map(v=>[v,v+' 年']),y)+'</div>'+
+ top('','各帳各算',H(y)+' 年度','依紀錄日期加總：個人、攤販與兩個股票帳分開看。')+
+ panel('個人收支',cashKPIs(p,false)+metric('國外旅費（已含於支出）',val(a.travel)))+
+ panel('攤販營運',cashKPIs(s,true)+metric('銷售日',num(s.days)+' 天'))+
+ panel('個人股票',stockKPIs(a.stocks),'只計當年賣出損益及入帳股息，不含未實現漲跌。')+
+ panel('合資股票',stockKPIs(a.jointStocks)+metric('投入本金',val(a.put))+metric('退回本金',val(a.take))+metric('已確認結算',num(a.closed)+' 個月'),'這是整個合資帳的數字；本金不是收入，也不計入損益。')+
+ '<section class="panel"><h2>逐月統計</h2><p class="hint">股票欄為已實現損益加現金股息；點月份可回到該月月結。</p><div class="annual-months">'+
+ a.months.map((r,i)=>'<article><button class="plain" type="button" data-annual-month="'+r.month+'" aria-label="'+(i+1)+' 月月結">'+(i+1)+' 月</button><dl>'+
+ brief('個人結餘',r.personal.net,css(r.personal.net))+brief('攤販淨利',r.stall.net,css(r.stall.net))+
+ brief('個人股票',r.stocks.realized+r.stocks.dividend,css(r.stocks.realized+r.stocks.dividend,true))+
+ brief('合資股票',r.jointStocks.realized+r.jointStocks.dividend,css(r.jointStocks.realized+r.jointStocks.dividend,true))+'</dl></article>').join('')+'</div></section>';
+}
 function overviewView(){
+ if(overviewMode==='year')return overviewTabs()+annualView();
  const month=months.overview,c=C.cash(db.personal,month),s=C.cash(db.stall,month);
  const cashPanel=(key,title,x)=>'<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'">看明細</button></div><div class="stats">'+metric('收入',val(x.income))+metric('支出',val(x.out))+metric(key==='stall'?'營業淨利':'結餘',val(x.net),css(x.net))+(key==='stall'?metric('銷售日',num(x.days)+' 天'):'')+'</div></section>';
- return monthbar()+top('','各帳各算',H(month),'不把股票買進列為生活支出，也不把合資資產算成個人持股。')+
+ return overviewTabs()+monthbar()+top('','各帳各算',H(month),'不把股票買進列為生活支出，也不把合資資產算成個人持股。')+
  cashPanel('personal','個人收支',c)+cashPanel('stall','攤販營運',s)+investmentSummary(month,false);
 }
 function backupView(){
@@ -152,7 +179,7 @@ function backupView(){
  (recovery?'<section class="panel"><h2>偵測到舊資料無法讀取</h2><p>原始資料仍在裝置內，未被覆蓋。</p><button type="button" class="plain full" data-raw>下載原始資料</button></section>':'');
 }
 function render(){
- $('heading').textContent=labels[tab];
+ $('heading').textContent=tab==='overview'&&overviewMode==='year'?'年度統計':labels[tab];
  $('main').innerHTML=tab==='overview'?overviewView():tab==='backup'?backupView():tab==='stocks'?(stockBook==='investment'?investmentView():stocksView()):cashView();
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));status();
 }
@@ -393,6 +420,7 @@ $('remove').onclick=async()=>{
  try{save({...db,[x.key]:db[x.key].filter(r=>r.id!==x.id)});$('edit').close();render();flash('已刪除')}catch(err){$('form-error').textContent=err.message}
 };
 $('main').addEventListener('change',async e=>{
+ if(e.target.id==='overview-year'&&/^[0-9]{4}$/.test(e.target.value)){overviewYear=e.target.value;render();$('overview-year').focus();return;}
  if(e.target.id==='month'){if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){months[monthKey()]=e.target.value;render()}return;}
  if(e.target.id==='opening-file'){
   const f=e.target.files?.[0];e.target.value='';if(!f)return;
@@ -420,6 +448,11 @@ $('main').addEventListener('change',async e=>{
 });
 $('main').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.period){
+  if(b.dataset.period==='year'&&overviewMode==='month')overviewYear=months.overview.slice(0,4);
+  overviewMode=b.dataset.period;render();document.querySelector('[data-period="'+overviewMode+'"]').focus();return;
+ }
+ if(b.dataset.annualMonth){months.overview=b.dataset.annualMonth;overviewMode='month';render();window.scrollTo(0,0);$('month').focus();return;}
  if(b.dataset.m){const d=new Date(months[monthKey()]+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+Number(b.dataset.m));if(d.getUTCFullYear()>=1900&&d.getUTCFullYear()<=9998){months[monthKey()]=d.toISOString().slice(0,7);render()}return;}
  if(Object.hasOwn(b.dataset,'now')){months[monthKey()]=today().slice(0,7);render()}
  if(b.dataset.stock){const m=months[monthKey()];stockBook=b.dataset.stock;months[monthKey()]=m;render();return;}

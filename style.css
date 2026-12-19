@@ -42,3 +42,11 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 
 #fee-settings{margin:.55rem 0 .65rem;padding:.55rem;border:1px solid var(--line);border-radius:.55rem}
 #fee-settings summary{cursor:pointer;color:var(--accent);font-size:.88rem;font-weight:650}
+
+.period-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45rem;margin:.45rem 0 .75rem}
+.period-tabs [aria-pressed=true]{background:#245a43;color:#fff}
+.annual-picker{max-width:15rem;margin:.65rem 0}
+.annual-months article{padding:.65rem 0;border-top:1px solid var(--line)}
+.annual-months dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem .7rem;margin:.58rem 0 0}
+.annual-months dt{font-size:.8rem;color:var(--muted)}
+.annual-months dd{font-size:.93rem;font-weight:700;margin:0;overflow-wrap:anywhere}
