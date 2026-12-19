@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const C=BookCore,$=s=>document.getElementById(s),KEY='three-ledgers-ntd-v1',labels={overview:'月結總覽',backup:'備份與匯出',personal:'個人記帳',stall:'攤販記帳',stocks:'股票紀錄'};
+const C=BookCore,$=s=>document.getElementById(s),KEY='three-ledgers-ntd-v1',labels={overview:'月結總覽',backup:'備份與匯出',personal:'個人記帳',stall:'攤販記帳',stocks:'股票紀錄',shift:'班表'};
 const fmt=new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',minimumFractionDigits:0,maximumFractionDigits:2});
 const val=n=>fmt.format(n/100).replace(/^\$/,'NT$'), num=n=>new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2}).format(n);
 // Round overview amounts for display only; keep exact cents in records and formulas.
@@ -205,9 +205,88 @@ function backupView(){
  '<section class="panel"><h2>先試幾筆假資料</h2><p class="hint">試用時可用假資料，點一筆紀錄即可編輯或刪除。正式網址若改變，本機資料不會自動搬移，請先匯出再還原。</p><p class="hint">清除瀏覽器資料、移除 App 或更換手機可能遺失紀錄；試用版沒有跨裝置同步。</p></section>'+
  (recovery?'<section class="panel"><h2>偵測到舊資料無法讀取</h2><p>原始資料仍在裝置內，未被覆蓋。</p><button type="button" class="plain full" data-raw>下載原始資料</button></section>':'');
 }
+const SC=typeof ShiftCalendar==='undefined'?null:ShiftCalendar;
+let shiftDb=SC?.empty(),shiftMonth=today().slice(0,7),shiftEdit='',shiftSettings=false,shiftError=false,shiftImport=false;
+if(SC)try{const raw=localStorage.getItem(SC.KEY);if(raw)shiftDb=SC.parse(JSON.parse(raw));}catch{shiftError=true}
+function shiftSave(candidate,allowRestore=false){
+ if(shiftError&&!allowRestore)throw Error('原班表無法讀取，請用有效的班表備份還原。');
+ const clean=SC.parse(candidate);
+ try{localStorage.setItem(SC.KEY,JSON.stringify(clean));}catch{throw Error('無法儲存班表，請檢查裝置的儲存空間。')}
+ shiftDb=clean;shiftError=false;
+}
+const shiftButton=(title,action,detail='',css='plain')=>'<button type="button" class="'+css+'" data-shift="'+action+'"'+detail+'>'+title+'</button>';
+function shiftView(){
+ if(!SC)return '<section class="panel">班表尚未載入，請連網後重新開啟。</section>';
+ const asof=today(),ds=SC.monthDates(+shiftMonth.slice(0,4),+shiftMonth.slice(5)),year=+shiftMonth.slice(0,4),configured=!!shiftDb.settings.anchor;
+ const options=SC.types.map(x=>[x,x]),date=shiftEdit;
+ const editor=date?'<section class="panel"><h2>'+H(date)+' 班別</h2>'+(SC.holiday(date,shiftDb)?'<p class="hint">'+H(SC.holiday(date,shiftDb))+'</p>':'')+sel('當日班別','shift-override',[['','依輪班規則'],...options],shiftDb.days[date]?.shift||'')+
+ '<div class="twocol">'+shiftButton('取消','close-day')+shiftButton('儲存班別','save-day','','primary')+'</div></section>':'';
+ const cal='<div class="shift-grid">'+['日','一','二','三','四','五','六'].map(s=>'<div class="shift-week">'+s+'</div>').join('')+
+ '<div aria-hidden="true"></div>'.repeat(SC.date(ds[0]).getUTCDay())+ds.map(d=>{
+   const s=SC.shift(d,shiftDb),h=SC.holiday(d,shiftDb);
+   const c=s==='早班'?'early':s==='晚班'?'late':s==='未設定'?'unset':'rest';
+   return shiftButton('<b>'+Number(d.slice(-2))+'</b><span>'+s+'</span>','day',' data-shift-day="'+d+'" aria-label="'+H(d+' '+s+(h?' '+h:''))+'"'+(d===asof?' aria-current="date"':''),'shift-cell '+c);
+ }).join('')+'</div>';
+ const setup=shiftSettings||!configured||shiftError?'<section class="panel"><h2>輪班設定</h2>'+
+ inp('起始日期','shift-anchor','date',shiftDb.settings.anchor,'min="1900-01-01" max="9999-12-31"')+
+ sel('起始週班別','shift-first',[['','請選擇'],...options.slice(0,2)],shiftDb.settings.first)+
+ '<p class="hint">沿用「我的輪班」規則：每週一換班，國定假日和週末預設休假，假期不會打斷換班週期。</p>'+
+ shiftButton('儲存班制','save-settings','','primary full')+
+ '<h3>移轉或備份班表</h3><p class="hint">先到「我的輪班 → 設定」匯出 JSON，再到這裡匯入。只帶入班制、手動班別與自訂假日，不帶入加班時數、備註或特休餘額，也不影響三本帳的帳務。班表備份請在這裡另外匯出。</p>'+
+ '<div class="twocol">'+shiftButton('匯入班表','import')+shiftButton('匯出班表','export')+'</div>'+
+ '<input class="hide" type="file" id="shift-file" accept=".json,application/json" aria-label="選擇班表備份"></section>':'';
+ return '<section class="panel shift-panel"><div class="between"><h2>月曆班表</h2>'+shiftButton('班表設定','settings',' aria-expanded="'+(shiftSettings||!configured||shiftError)+'"')+'</div>'+
+ '<div class="month">'+shiftButton('‹','prev',' aria-label="上個月"')+'<input id="shift-month" aria-label="顯示班表月份" type="month" min="1900-01" max="9999-12" value="'+shiftMonth+'">'+shiftButton('›','next',' aria-label="下個月"')+shiftButton('本月','now')+'</div>'+
+ '<p class="hint">'+(configured?'點日期可查看或改班。':'可先匯入原 App 備份，或在下方設定班制。')+'</p>'+
+ (year!==2027&&!shiftDb.confirmedYears.includes(year)?'<p class="hint">本年度未內建完整假日，班表請以公司公告為準。</p>':'')+
+ (shiftError?'<p class="hint" role="alert">無法讀取原班表，請用班表備份還原。</p>':'')+cal+'</section>'+editor+setup;
+}
+async function shiftFile(file){
+ if(!file||shiftImport||!SC)return;
+ shiftImport=true;
+ try{
+  if(file.size>10000000)throw Error('班表備份檔案過大。');
+  const next=SC.parse(JSON.parse(await file.text())),count=Object.keys(next.days).length;
+  if(tab!=='shift'||!await confirmAction('將匯入輪班設定與 '+count+' 天手動班別，取代目前的班表，不會更動三本帳的帳務。','匯入班表'))return;
+  shiftSave(next,true);shiftEdit='';shiftSettings=false;
+  shiftMonth=next.settings.anchor?.slice(0,7)||today().slice(0,7);
+  render();flash('已匯入班表');
+ }catch(err){flash('未匯入班表：'+(err instanceof SyntaxError?'請選擇有效的 JSON 備份。':err.message));}
+ finally{shiftImport=false}
+}
+function shiftClick(b){
+ const a=b.dataset.shift;
+ if(a==='import'){$('shift-file').click();return;}
+ if(a==='export'){dl('三本帳_班表備份_'+today()+'.json',JSON.stringify(shiftDb,null,2),'application/json');return;}
+ if(a==='settings'){
+  if(!shiftDb.settings.anchor||shiftError){$('shift-anchor')?.focus();return;}
+  shiftSettings=!shiftSettings;render();if(shiftSettings)$('shift-anchor')?.focus();else document.querySelector('[data-shift="settings"]')?.focus();return;
+ }
+ if(a==='day'){
+  if(!SC.dateOk(b.dataset.shiftDay))return;
+  shiftEdit=b.dataset.shiftDay;render();$('shift-override')?.focus();return;
+ }
+ const prevEdit=shiftEdit;
+ if(a==='close-day')shiftEdit='';
+ if(a==='prev'||a==='next'||a==='now'){shiftMonth=a==='now'?today().slice(0,7):SC.move(shiftMonth,a==='prev'?-1:1);shiftEdit=''}
+ if(a==='save-settings'){
+  const anchor=$('shift-anchor').value,first=$('shift-first').value;
+  if(!SC.dateOk(anchor)||!SC.types.slice(0,2).includes(first))throw Error('請選擇有效的起始日期和早班／晚班。');
+  shiftSave({...shiftDb,settings:{anchor,first}});shiftSettings=false;shiftMonth=anchor.slice(0,7);shiftEdit='';flash('已儲存班制');
+ }
+ if(a==='save-day'){
+  if(!SC.dateOk(shiftEdit))return;
+  const s=$('shift-override').value,days={...shiftDb.days};
+  if(s)days[shiftEdit]={shift:s};else delete days[shiftEdit];
+  shiftSave({...shiftDb,days});shiftEdit='';flash('已儲存班別');
+ }
+ render();
+ if((a==='close-day'||a==='save-day')&&prevEdit)document.querySelector('[data-shift-day="'+prevEdit+'"]')?.focus();
+}
+
 function render(){
  $('heading').textContent=tab==='overview'&&overviewMode==='year'?'年度統計':labels[tab];
- $('main').innerHTML=tab==='overview'?overviewView():tab==='backup'?backupView():tab==='stocks'?(stockBook==='investment'?investmentView():stocksView()):cashView();
+ $('main').innerHTML=tab==='overview'?overviewView():tab==='backup'?backupView():tab==='shift'?shiftView():tab==='stocks'?(stockBook==='investment'?investmentView():stocksView()):cashView();
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));status();
 }
 const inp=(title,id,type,value,attrs='')=>'<label>'+title+'<input id="'+id+'" type="'+type+'" value="'+H(value??'')+'" '+attrs+'></label>';
@@ -554,6 +633,8 @@ $('remove').onclick=async()=>{
  try{save({...db,[x.key]:db[x.key].filter(r=>r.id!==x.id)});$('edit').close();render();flash('已刪除')}catch(err){$('form-error').textContent=err.message}
 };
 $('main').addEventListener('change',async e=>{
+ if(e.target.id==='shift-month'){if(SC.dateOk(e.target.value+'-01')){shiftMonth=e.target.value;shiftEdit='';render();$('shift-month')?.focus();}return;}
+ if(e.target.id==='shift-file'){const f=e.target.files?.[0];e.target.value='';await shiftFile(f);return;}
  if(e.target.id==='overview-year'&&/^[0-9]{4}$/.test(e.target.value)){overviewYear=e.target.value;render();$('overview-year').focus();return;}
  if(e.target.id==='month'){if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){months[monthKey()]=e.target.value;render()}return;}
  if(e.target.id==='opening-file'){
@@ -588,6 +669,7 @@ $('bill-menu').addEventListener('click',e=>{
 });
 $('main').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.shift){try{shiftClick(b)}catch(err){flash(err.message)}return;}
  if(Object.keys(b.dataset).some(k=>k.startsWith('bill'))){try{billAction(b)}catch(err){flash(err.message)}return;}
  if(b.dataset.period){
   if(b.dataset.period==='year'&&overviewMode==='month')overviewYear=months.overview.slice(0,4);

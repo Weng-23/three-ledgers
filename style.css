@@ -70,3 +70,18 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 #bill-menu-heading{overflow-wrap:anywhere}
 #bill-paste{display:block;width:100%;margin-top:.35rem;border:1px solid var(--line);border-radius:.55rem;padding:.65rem;font:inherit;color:inherit;background:var(--panel);resize:vertical}
 
+
+/* Monthly shift calendar, separate from the ledger records. */
+.nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+.nav button{padding-inline:0;letter-spacing:0}
+.shift-panel{padding-inline:clamp(.55rem,3.5vw,1rem)}
+.shift-panel .month{gap:.35rem}
+.shift-panel .month input{width:100%;flex:1}
+.shift-panel .month button{white-space:nowrap;padding-inline:.55rem}
+.shift-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(2px,1vw,6px);margin-top:.8rem}
+.shift-week{text-align:center;color:var(--muted);font-size:.79rem;font-weight:700}
+.shift-cell{min-width:0;min-height:48px;padding:.25rem 0;border:1px solid transparent;border-radius:.45rem;background:#f0efe8;color:#2e4138;line-height:1.22}
+.shift-cell b,.shift-cell span{display:block}.shift-cell span{font-size:clamp(.69rem,2.6vw,.82rem);white-space:nowrap}
+.shift-cell.early{background:#e3edd7;color:#234734}.shift-cell.late{background:#dbe7f0;color:#1c425c}
+.shift-cell.rest{background:#f0e8e0;color:#683c2a}.shift-cell.unset{color:#526359}
+.shift-cell[aria-current=date]{border:2px solid var(--accent)}
