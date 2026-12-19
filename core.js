@@ -1,7 +1,9 @@
 'use strict';
 (function(root){
-const kinds={personal:{in:['薪資','獎金','退款','其他收入'],out:['餐飲','交通','日用品','居住','繳費','醫療','休閒','其他支出']},stall:{in:['銷售','其他收入'],out:['食材','包材','員工薪資','水電瓦斯','其他營業支出']}};
+const kinds={personal:{in:['薪資','獎金','退款','其他收入'],out:['餐飲','交通','日用品','居住','繳費','醫療','休閒','國外旅遊','其他支出']},stall:{in:['銷售','其他收入'],out:['食材','包材','員工薪資','水電瓦斯','其他營業支出']}};
 const trades={buy:'買進',open:'期初持股',sell:'賣出',div:'現金股息',quote:'手動市價'};
+const currencies={KRW:'韓元',JPY:'日圓',USD:'美元',EUR:'歐元',HKD:'港幣',THB:'泰銖',SGD:'新加坡幣',CNY:'人民幣',MYR:'馬來西亞令吉',VND:'越南盾',PHP:'菲律賓披索',IDR:'印尼盾',AUD:'澳幣',CAD:'加幣',GBP:'英鎊',NZD:'紐幣',CHF:'瑞士法郎',SEK:'瑞典克朗',MOP:'澳門幣',TWD:'新台幣'};
+const zeroDecimals=new Set(['KRW','JPY','VND']);
 const fundingTypes={put:'投入本金',take:'退回本金'};
 const empty=()=>({schema:'three-ledgers/3',personal:[],stall:[],stocks:[],jointStocks:[],funding:[],closings:[],payments:[]});
 const dateOk=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
@@ -10,6 +12,26 @@ const monthOk=s=>typeof s==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 const int=(n,min=0,max=MAX)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 function money(s){s=String(s).trim();if(!/^\d{1,11}(\.\d{1,2})?$/.test(s))throw Error('請輸入最多兩位小數的金額。');const [n,p='']=s.split('.'); const v=Number(n)*100+Number(p.padEnd(2,'0'));if(!int(v))throw Error('金額超出可輸入範圍。');return v}
 const req=(v,msg)=>{if(!v)throw Error(msg)};
+function rateValue(x){
+ req(typeof x==='string'&&/^\d{1,7}(\.\d{1,8})?$/.test(x),'匯率須大於零，最多八位小數。');
+ const [a,b='']=x.split('.'),r=BigInt(a+b.padEnd(8,'0'));
+ req(r>0n&&r<=100000000000000n,'匯率大於零且不可超出範圍。');
+ return r;
+}
+function convertFx(f){
+ req(f&&Object.hasOwn(currencies,f.currency)&&int(f.foreign,1),'請選幣別並輸入大於零的原幣金額。');
+ req(!zeroDecimals.has(f.currency)||f.foreign%100===0,'此幣別請輸入整數金額。');
+ req(str(f.trip,36),'旅遊名稱最多 36 個字。');
+ const rate=f.currency==='TWD'?100000000n:f.rate===null?null:rateValue(f.rate);
+ const actual=f.actual===null?null:f.actual;
+ req(actual===null||int(actual,1),'實際扣款須大於零。');
+ req(rate!==null||actual!==null,'請填匯率，或填實際扣款的台幣金額。');
+ const estimated=rate===null?null:Number((BigInt(f.foreign)*rate+50000000n)/100000000n);
+ const amount=actual??estimated;
+ req(int(amount,1)&&(estimated===null||int(estimated)),'折合台幣金額太小或超出範圍。');
+ return {amount,estimated,actual,rate:f.currency==='TWD'?'1':f.rate};
+}
+
 const str=(s,max,minimum=0)=>typeof s==='string'&&s.length>=minimum&&s.length<=max;
 const cmp=(a,b)=>a.date.localeCompare(b.date)||a.seq-b.seq;
 function portfolio(xs,month=''){
@@ -43,7 +65,13 @@ function cleanRecord(r,key){
  }
  if(key==='personal'||key==='stall'){
   req(Object.hasOwn(kinds[key],r.type)&&kinds[key][r.type].includes(r.cat)&&int(r.amount,1),'帳目類別或金額不正確。');
-  return {...v,type:r.type,cat:r.cat,amount:r.amount};
+  const clean={...v,type:r.type,cat:r.cat,amount:r.amount};
+  if(Object.hasOwn(r,'travel')){
+   req(key==='personal'&&r.type==='out'&&r.cat==='國外旅遊','旅遊支出只能放在個人帳。');
+   const t=r.travel,a=convertFx(t);req(a.amount===r.amount,'旅遊金額和台幣入帳不符。');
+   clean.travel={currency:t.currency,foreign:t.foreign,rate:a.rate,actual:a.actual,trip:t.trip.trim()};
+  }else req(r.cat!=='國外旅遊','國外旅遊紀錄缺少幣別和原幣金額。');
+  return clean;
  }
  req(Object.hasOwn(trades,r.type)&&str(r.name,40)&&typeof r.code==='string'&&/^[0-9A-Z]{2,12}$/.test(r.code),'股票代號、名稱或類型不正確。');
  const s={...v,type:r.type,code:r.code,name:r.name};
@@ -177,7 +205,10 @@ const csv=rows=>'﻿'+rows.map(r=>r.map(v=>{
 function csvRows(db,key,month){
  const prev=r=>r.date.slice(0,7)===month, sorted=xs=>xs.filter(prev).sort(cmp);
  const v=x=>x===undefined?'':x/100;
- if(key==='personal'||key==='stall')
+ if(key==='personal')
+  return [['日期','類型','分類','金額（新台幣）','備註','旅遊名稱','原幣','原幣金額','輸入匯率（台幣／1 原幣）','實扣台幣'],
+    ...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note,r.travel?.trip??'',r.travel?.currency??'',v(r.travel?.foreign),r.travel?.rate??'',v(r.travel?.actual??undefined)])];
+ if(key==='stall')
   return [['日期','類型','分類','金額（新台幣）','備註'],...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note])];
  if(key==='funding')return [['日期','合資人','本金異動','金額（新台幣）','備註'],...sorted(db.funding).map(r=>[r.date,r.partner,fundingTypes[r.type],v(r.amount),r.note])];
  if(key==='payments'){
@@ -187,6 +218,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note])];
 }
-root.BookCore={kinds,trades,fundingTypes,empty,validate,portfolio,cash,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,trades,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);

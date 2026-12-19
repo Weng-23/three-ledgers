@@ -11,6 +11,18 @@ const idFor=n=>Date.now().toString(36)+'-'+n.toString(36)+'-'+Math.random().toSt
 const nextSeq=()=>Object.values(db).filter(Array.isArray).flat().reduce((a,r)=>Math.max(a,r.seq??0),0)+1;
 const sheetLabels={personal:'個人收支',stall:'攤販收支',stocks:'個人股票',jointStocks:'合資股票',funding:'合資本金',payments:'合資結算'};
 const css=(x,stock=false)=>x<0?(stock?'good':'bad'):x>0?(stock?'bad':'good'):'';
+function travelNote(e){
+ if(!e.travel)return '';
+ const t=e.travel;
+ return '　'+H(t.currency)+' '+num(t.foreign/100)+(t.trip?'　'+H(t.trip):'')+(t.actual!==null?' · 實扣':' · 換算');
+}
+function travelPanel(rows){
+ const list=rows.filter(e=>e.travel),sums=new Map();
+ let total=0;for(const x of list){total+=x.amount;const k=x.travel.trip||'未填旅遊名稱';sums.set(k,(sums.get(k)||0)+x.amount)}
+ const trips=[...sums].sort((a,b)=>b[1]-a[1]);
+ return '<section class="panel"><div class="between"><h2>國外旅遊支出</h2><button type="button" class="primary" data-travel>換算／記旅費</button></div><p class="hint">本月旅費 '+val(total)+'，已包含在個人支出。匯率手動輸入，離線也能換算。</p>'+
+ (trips.length?'<div class="stats">'+trips.map(([k,v])=>metric(H(k),val(v))).join('')+'</div>':'')+'</section>';
+}
 const metric=(name,v,t='')=>'<div class="stat"><span>'+name+'</span><b class="'+t+'">'+v+'</b></div>';
 let db=C.empty(),tab='overview',stockBook='stocks',months={overview:today().slice(0,7),backup:today().slice(0,7),personal:today().slice(0,7),stall:today().slice(0,7),stocks:today().slice(0,7),jointStocks:today().slice(0,7)},edit=null,offline=false,badStorage=false,recovery=false,tt;
 try{const raw=localStorage.getItem(KEY);if(raw)try{db=C.validate(JSON.parse(raw))}catch{recovery=true;badStorage=true}}catch{badStorage=true}
@@ -29,10 +41,10 @@ const action=(s,a)=>'<button type="button" class="primary" data-add="'+a+'">'+s+
 const row=(title,detail,amount,id,cls='')=>'<button class="entry" type="button" data-edit="'+H(id)+'"><div><b>'+title+'</b><small>'+detail+'</small></div><span class="'+cls+'">'+amount+'</span></button>';
 function cashView(){
  const x=C.cash(db[tab],months[monthKey()]), business=tab==='stall';
- const rows=x.rows.map(e=>row(H(e.cat),H(e.date)+(e.note?'　'+H(e.note):''),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
+ const rows=x.rows.map(e=>row(H(e.cat),H(e.date)+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
  return monthbar()+top(business?'stall':'',business?'本月營業淨利':'本月結餘',val(x.net),business?'營業收入減營業支出，不含個人花費':'個人收入減個人支出，不含攤販與股票')+
  '<div class="stats">'+metric(business?'營業收入':'個人收入',val(x.income))+metric(business?'營業支出':'個人支出',val(x.out))+'</div>'+
- '<div class="between">'+action(business?'＋ 記營收':'＋ 記收入','in')+action(business?'＋ 記成本':'＋ 記支出','out')+'</div>'+
+ '<div class="between">'+action(business?'＋ 記營收':'＋ 記收入','in')+action(business?'＋ 記成本':'＋ 記支出','out')+'</div>'+(business?'':travelPanel(x.rows))+
  '<section class="panel"><div class="between"><h2>'+ (business?'營業紀錄':'收支紀錄') +'</h2><span class="tag">'+(business?x.days+' 個銷售日 · ':'')+x.rows.length+' 筆</span></div>'+
  (rows||'<p class="empty">這個月還沒記帳。用上方按鈕記第一筆。</p>')+'</section>'+
  (x.categories.length?'<section class="panel"><h2>支出按類別</h2><div class="stats">'+x.categories.map(([n,v])=>metric(H(n),val(v))).join('')+'</div></section>':'');
@@ -99,8 +111,9 @@ function render(){
 const inp=(title,id,type,value,attrs='')=>'<label>'+title+'<input id="'+id+'" type="'+type+'" value="'+H(value??'')+'" '+attrs+'></label>';
 const sel=(title,id,list,value)=>'<label>'+title+'<select id="'+id+'">'+list.map(([k,s])=>'<option value="'+H(k)+'" '+(k===value?'selected':'')+'>'+H(s)+'</option>').join('')+'</select></label>';
 const cashOpts=(k,t)=>C.kinds[k][t].map(n=>[n,n]);
+const tripOpts=Object.entries(C.currencies).map(([code,label])=>[code,label+' '+code]);
 const dollars='inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"';
-function openForm(type,id=null,code='',date=null){
+function openForm(type,id=null,code='',date=null,category=null){
  const key=type==='put'||type==='take'||(tab==='stocks'&&stockBook==='jointStocks'&&db.funding.some(e=>e.id===id))?'funding':tab==='stocks'?stockBook:tab;
  const old=id?db[key].find(e=>e.id===id):null;if(id&&!old)return;
  type=old?.type??type; const same=code?db[key].filter(e=>e.code===code&&e.name).sort((a,b)=>C.cmp(b,a))[0]:null;
@@ -120,12 +133,21 @@ function openForm(type,id=null,code='',date=null){
   fields+='<div id="tradeDiv">'+inp('實際入帳股息總額','amount','text',moneyInput(old?.type==='div'?old.amount:undefined),dollars)+'</div>';
   fields+='<div id="tradeOpen">'+inp('期初持股總成本','open-total','text',moneyInput(old?.type==='open'?old.amount:undefined),dollars)+'</div>';
  }else{
-  fields+=sel('類型','type',[['in',tab==='stall'?'營業收入':'收入'],['out',tab==='stall'?'營業支出':'支出']],type)+sel('分類','cat',cashOpts(tab,type),old?.cat)+inp('金額（新台幣）','amount','text',moneyInput(old?.amount),dollars+' required');
+  fields+=sel('類型','type',[['in',tab==='stall'?'營業收入':'收入'],['out',tab==='stall'?'營業支出':'支出']],type)+sel('分類','cat',cashOpts(tab,type),old?.cat??category)+'<div id="base-cash">'+inp('金額（新台幣）','amount','text',moneyInput(old?.travel?undefined:old?.amount),dollars+' required')+'</div>';
+  if(key==='personal'){
+   const t=old?.travel;
+   fields+='<div id="fx-fields" class="hide">'+inp('旅遊名稱（選填）','fx-trip','text',t?.trip??'','placeholder="例如：韓國旅行" maxlength="36"')+
+    sel('原幣幣別','fx-currency',tripOpts,t?.currency??'KRW')+inp('原幣金額','fx-amount','text',moneyInput(t?.foreign),dollars)+
+    '<div id="fx-rate-wrap">'+inp('匯率：1 單位外幣等於幾元台幣','fx-rate','text',t?.rate??'','inputmode="decimal" placeholder="例如 0.024（僅示意）"')+'</div>'+
+    inp('實際扣款台幣（選填）','fx-actual','text',moneyInput(t?.actual??undefined),dollars)+
+    '<p id="fx-result" class="hint" aria-live="polite">填原幣金額，再輸入匯率或實扣台幣。</p><p class="hint">如果還沒入帳，先用匯率試算；入帳後可編輯同一筆填實扣，不用再新增。</p></div>';
+  }
  }
  fields+=inp('備註（選填）','entrynote','text',old?.note??'','maxlength="240"');
- $('edit-title').textContent=id?'編輯紀錄':key==='funding'?'新增本金紀錄':tab==='stocks'?C.trades[type]:type==='in'?'新增收入':'新增支出';
+ $('edit-title').textContent=id?'編輯紀錄':category==='國外旅遊'?'國外旅遊支出':key==='funding'?'新增本金紀錄':tab==='stocks'?C.trades[type]:type==='in'?'新增收入':'新增支出';
  $('fields').innerHTML=fields;$('form-error').textContent='';$('remove').classList.toggle('hide',!id);
  if(tab==='stocks'&&key!=='funding')tradeFields();
+ if(key==='personal')travelFields();
  $('edit').showModal();
 }
 function tradeFields(){
@@ -134,7 +156,31 @@ function tradeFields(){
   const g=$('trade'+n);g.classList.toggle('hide',!on);g.querySelector('input').disabled=!on;
  }
 }
-$('fields').addEventListener('change',e=>{if(e.target.id!=='type')return;if(['stocks','jointStocks'].includes(edit.key))tradeFields();else if(['personal','stall'].includes(edit.key))$('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('')});
+const inTravel=()=>$('type')?.value==='out'&&$('cat')?.value==='國外旅遊';
+function getFx(){
+ const currency=$('fx-currency').value, r=$('fx-rate').value.trim(), a=$('fx-actual').value.trim();
+ return {currency,foreign:C.money($('fx-amount').value),rate:currency==='TWD'?'1':r||null,actual:a?C.money(a):null,trip:$('fx-trip').value.trim()};
+}
+function travelFields(){
+ const on=inTravel(),fx=$('fx-fields'),base=$('base-cash');if(!fx||!base)return;
+ fx.classList.toggle('hide',!on);base.classList.toggle('hide',on);base.querySelector('input').disabled=on;
+ fx.querySelectorAll('input,select').forEach(e=>{e.disabled=!on});
+ const local=$('fx-currency').value==='TWD';$('fx-rate-wrap').classList.toggle('hide',local);$('fx-rate').disabled=local||!on;
+ if(!on)return;
+ try{
+  if(!$('fx-amount').value.trim()){$('fx-result').textContent='填原幣金額，再輸入匯率或實扣台幣。';return;}
+  const t=getFx(),x=C.convertFx(t);
+  $('fx-result').textContent=(x.actual===null?'折合台幣：':'將記入實際扣款：')+val(x.amount)+(x.actual!==null&&x.estimated!==null?'（匯率試算 '+val(x.estimated)+'）':'');
+ }catch(err){$('fx-result').textContent=err.message}
+}
+$('fields').addEventListener('input',e=>{if(e.target.id.startsWith('fx-'))travelFields()});
+$('fields').addEventListener('change',e=>{
+ if(e.target.id==='type'){
+  if(['stocks','jointStocks'].includes(edit.key))tradeFields();
+  else if(['personal','stall'].includes(edit.key))$('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('');
+ }
+ if(edit.key==='personal'&&['type','cat','fx-currency'].includes(e.target.id))travelFields();
+});
 function confirmAction(question,btn){
  $('confirm-text').textContent=question;$('confirm-go').textContent=btn;
  const d=$('confirm');d.returnValue='';return new Promise(r=>{d.addEventListener('close',()=>r(d.returnValue==='yes'),{once:true});d.showModal()});
@@ -183,7 +229,11 @@ $('entry').addEventListener('submit',e=>{
    if(type==='div')r.amount=C.money($('amount').value);
    else if(type==='open'){r.amount=C.money($('open-total').value);r.qty=Number($('qty').value);}
    else {r.price=C.money($('price').value);if(type!=='quote'){r.qty=Number($('qty').value);r.fee=C.money($('fee').value||'0');}}
-  }else{r.cat=$('cat').value;r.amount=C.money($('amount').value)}
+  }else{
+   r.cat=$('cat').value;
+   if(edit.key==='personal'&&inTravel()){r.travel=getFx();r.amount=C.convertFx(r.travel).amount;}
+   else r.amount=C.money($('amount').value);
+  }
   const rowList=old?db[edit.key].map(x=>x.id===old.id?r:x):[...db[edit.key],r];
   save({...db,[edit.key]:rowList});months[edit.key==='funding'?'jointStocks':edit.key]=r.date.slice(0,7);$('edit').close();render();flash('已儲存在本機');
  }catch(err){$('form-error').textContent=err.message}
@@ -225,6 +275,7 @@ $('main').addEventListener('click',e=>{
  if(Object.hasOwn(b.dataset,'now')){months[monthKey()]=today().slice(0,7);render()}
  if(b.dataset.stock){stockBook=b.dataset.stock;render();return;}
  if(Object.hasOwn(b.dataset,'fund'))openForm('put');
+ if(Object.hasOwn(b.dataset,'travel'))openForm('out',null,'',null,'國外旅遊');
  if(b.dataset.add)openForm(b.dataset.add);
  if(b.dataset.edit){if(db.payments.some(x=>x.id===b.dataset.edit))openPayment('',b.dataset.edit);else openForm('',b.dataset.edit);}
  if(b.dataset.jump){
