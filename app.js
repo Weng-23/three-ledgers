@@ -120,7 +120,7 @@ function stocksView(){
  stockRecords('本月市價更新',rows.filter(e=>e.type==='quote'),'本月尚無市價更新。','手動市價只用來估值，不會改變持股數或成本，也不是即時報價。');
 }
 function stockTabs(){
- const tabs=[['investment','投資總覽'],['stocks','個人持股'],['jointStocks','合資投資']];
+ const tabs=[['jointStocks','合資投資'],['stocks','個人持股'],['investment','投資總覽']];
  return '<div class="stocktabs" aria-label="選擇投資頁面">'+tabs.map(([key,name])=>'<button type="button" class="plain" data-stock="'+key+'" aria-pressed="'+(stockBook===key)+'">'+name+'</button>').join('')+'</div>';
 }
 function jointPanel(month){
