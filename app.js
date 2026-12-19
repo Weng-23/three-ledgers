@@ -441,8 +441,18 @@ function saveBills(){
 function nextMonth(month){
  const d=new Date(month+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+1);return d.toISOString().slice(0,7);
 }
+async function undoBillEntry(item,month){
+ const id=item.entry;
+ if(!id||!await confirmAction('撤銷「'+item.name+'」的 '+val(item.actual)+' 入帳？這筆會從 '+month+' 的個人支出移除，帳單回到待完成。這只是改帳，不會撤銷實際付款。','確認撤銷入帳'))return;
+ try{
+  const fresh=C.billsFor(db,month).find(b=>b.id===item.id);
+  if(fresh?.entry!==id||fresh.actual!==item.actual)throw Error('支出已變動，請重新確認。');
+  save({...db,personal:db.personal.filter(r=>r.id!==id),billChecks:db.billChecks.filter(c=>!(c.id===item.id&&c.month===month&&c.entry===id))});
+  render();flash('已撤銷這筆入帳，帳單回到待完成');
+ }catch(err){flash(err.message);}
+}
 function billAction(b){
- const month=billMonth(),id=b.dataset.billToggle||b.dataset.billEdit||b.dataset.billPay||b.dataset.billMenu;
+ const month=billMonth(),id=b.dataset.billToggle||b.dataset.billEdit||b.dataset.billPay||b.dataset.billMenu||b.dataset.billUndo;
  const item=id?C.billsFor(db,month).find(x=>x.id===id):null;
  if(b.dataset.billMenu&&item){
   const display=item.actual??item.amount,id=H(item.id);
@@ -450,10 +460,13 @@ function billAction(b){
   $('bill-menu-detail').textContent=(display===null?'金額未填':(item.actual!==null?'已記支出 ':'預計金額 ')+val(display))+' · '+(item.repeat?'每月':'單次')+(item.track?' · 只追蹤':'');
   $('bill-menu-actions').innerHTML=
    (item.entry?'<button class="plain full" type="button" data-bill-entry="'+H(item.entry)+'">看已記支出</button>':!item.complete&&!item.track?'<button class="primary full" type="button" data-bill-pay="'+id+'">記支出</button>':'')+
+   (item.entry?'<button class="plain full danger" type="button" data-bill-undo="'+id+'">撤銷這筆入帳</button>':
+    item.complete?'<button class="plain full" type="button" data-bill-toggle="'+id+'">取消勾選</button>':'')+
    '<button class="plain full" type="button" data-bill-edit="'+id+'">編輯項目</button>'+
    '<button class="plain full danger" type="button" data-bill-hide="'+id+'">從本月移除</button>';
   $('bill-menu').showModal();return;
  }
+ if(b.dataset.billUndo&&item?.entry){void undoBillEntry(item,month);return;}
  if(b.dataset.billHide||b.dataset.billRestore){
   const hide=!!b.dataset.billHide,target=b.dataset.billHide||b.dataset.billRestore;
   const bill=C.billsFor(db,month).find(x=>x.id===target);if(!bill)return;
@@ -470,7 +483,7 @@ function billAction(b){
  else if(b.dataset.billToggle&&item&&!item.entry){
   const rest=db.billChecks.filter(x=>x.id!==id||x.month!==month);
   save({...db,billChecks:item.complete?rest:[...rest,{id,month,entry:null}]});
-  render();document.querySelector('[data-bill-toggle=+CSS.escape(id)+]')?.focus({preventScroll:true});flash(item.complete?'已取消完成':'已標為完成，沒有新增支出');
+  render();[...document.querySelectorAll('[data-bill-toggle]')].find(el=>el.dataset.billToggle===id)?.focus({preventScroll:true});flash(item.complete?'已取消完成':'已標為完成，沒有新增支出');
  }
 }
 function openClosing(){
