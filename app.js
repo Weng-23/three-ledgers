@@ -66,9 +66,11 @@ function billsPanel(month){
 function billMonth(){return tab==='overview'?months.overview:months.personal;}
 function cashView(){
  const x=C.cash(db[tab],months[monthKey()]), business=tab==='stall';
- const rows=x.rows.map(e=>row(H(e.cat),H(e.date)+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
- return monthbar()+top(business?'stall':'',business?'本月營業淨利':'本月結餘',val(x.net),business?'營業收入減營業支出，不含個人花費':'個人收入減個人支出，不含攤販與股票')+
- '<div class="stats">'+metric(business?'營業收入':'個人收入',val(x.income))+metric(business?'營業支出':'個人支出',val(x.out))+'</div>'+
+ const rows=x.rows.map(e=>row(H(C.cashCategory(db,e.cat)),H(e.date)+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
+ return monthbar()+top(business?'stall':'',business?'本月營業淨利':'本月結餘',val(x.net),business?'營業收入減營業支出，不含個人花費':'個人收入＋'+H(C.secondaryName(db))+'收入，扣除個人支出，不含攤販與股票')+
+ (business?'<div class="stats">'+metric('營業收入',val(x.income))+metric('營業支出',val(x.out))+'</div>':
+ '<div class="stats personal-income-stats">'+metric('個人收入',val(x.income-x.secondaryIncome))+metric(H(C.secondaryName(db))+'收入',val(x.secondaryIncome))+metric('個人支出',val(x.out))+'</div>'+
+ '<div class="income-name-settings"><button type="button" class="plain" data-income-name>設定收入名稱</button></div>')+
  '<div class="between">'+action(business?'＋ 記營收':'＋ 記收入','in')+action(business?'＋ 記成本':'＋ 記支出','out')+'</div>'+(business?'':billsPanel(months.personal)+travelPanel(x.rows))+
  '<section class="panel"><div class="between"><h2>'+ (business?'營業紀錄':'收支紀錄') +'</h2><span class="tag">'+(business?x.days+' 個銷售日 · ':'')+x.rows.length+' 筆</span></div>'+
  (rows||'<p class="empty">這個月還沒記帳。用上方按鈕記第一筆。</p>')+'</section>'+
@@ -191,7 +193,7 @@ function annualView(){
 function overviewView(){
  if(overviewMode==='year')return overviewTabs()+annualView();
  const month=months.overview,c=C.cash(db.personal,month),s=C.cash(db.stall,month);
- const cashPanel=(key,title,x)=>'<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'">看明細</button></div><div class="stats">'+metric('收入',val(x.income))+metric('支出',val(x.out))+metric(key==='stall'?'營業淨利':'結餘',val(x.net),css(x.net))+(key==='stall'?metric('銷售日',num(x.days)+' 天'):'')+'</div></section>';
+ const cashPanel=(key,title,x)=>'<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'">看明細</button></div><div class="stats">'+metric(key==='personal'?'收入合計':'收入',val(x.income))+metric('支出',val(x.out))+metric(key==='stall'?'營業淨利':'結餘',val(x.net),css(x.net))+(key==='stall'?metric('銷售日',num(x.days)+' 天'):'')+'</div></section>';
  return overviewTabs()+monthbar()+top('','各帳各算',H(month),'不把股票買進列為生活支出，也不把合資資產算成個人持股。')+
  cashPanel('personal','個人收支',c)+cashPanel('stall','攤販營運',s)+investmentSummary(month,false);
 }
@@ -291,7 +293,7 @@ function render(){
 }
 const inp=(title,id,type,value,attrs='')=>'<label>'+title+'<input id="'+id+'" type="'+type+'" value="'+H(value??'')+'" '+attrs+'></label>';
 const sel=(title,id,list,value)=>'<label>'+title+'<select id="'+id+'">'+list.map(([k,s])=>'<option value="'+H(k)+'" '+(k===value?'selected':'')+'>'+H(s)+'</option>').join('')+'</select></label>';
-const cashOpts=(k,t)=>C.kinds[k][t].map(n=>[n,n]);
+const cashOpts=(k,t)=>C.kinds[k][t].map(n=>[n,C.cashCategory(db,n)]);
 const tripOpts=Object.entries(C.currencies).map(([code,label])=>[code,label+' '+code]);
 const dollars='inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"';
 const feeSettingsKey=key=>KEY+'-broker-fee-'+key;
@@ -595,7 +597,16 @@ function saveSpecial(){
  $('edit').close();render();flash('已記錄實際結算');
 }
 $('entry').addEventListener('submit',e=>{
- e.preventDefault();if(['billForm','billImport','billExpense'].includes(edit.key)){try{saveBills()}catch(err){$('form-error').textContent=err.message}return;}
+ e.preventDefault();
+ if(edit.key==='incomeName'){
+  try{
+   const name=$('secondary-income-name').value.trim();
+   if(name==='個人')throw Error('請用不同名稱，才不會和「個人收入」混淆。');
+   save({...db,secondaryIncomeName:name});$('edit').close();render();flash('已儲存收入名稱');
+  }catch(err){$('form-error').textContent=err.message}
+  return;
+ }
+ if(['billForm','billImport','billExpense'].includes(edit.key)){try{saveBills()}catch(err){$('form-error').textContent=err.message}return;}
  if(['closingForm','payments'].includes(edit.key)){try{saveSpecial()}catch(err){$('form-error').textContent=err.message}return;}
  const old=db[edit.key].find(r=>r.id===edit.id), type=entryType();
  const seq=old?.seq??nextSeq();
@@ -670,6 +681,12 @@ $('bill-menu').addEventListener('click',e=>{
 $('main').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.shift){try{shiftClick(b)}catch(err){flash(err.message)}return;}
+ if(Object.hasOwn(b.dataset,'incomeName')){
+  edit={key:'incomeName'};
+  showEdit('設定收入名稱',inp('第二人的名稱','secondary-income-name','text',db.secondaryIncomeName??'','maxlength="12" placeholder="留空顯示第二人"')+
+   '<p class="hint">輸入名稱後，會同時用在收入卡片及薪資分類。不會改變原有紀錄的金額。</p>');
+  return;
+ }
  if(Object.keys(b.dataset).some(k=>k.startsWith('bill'))){try{billAction(b)}catch(err){flash(err.message)}return;}
  if(b.dataset.period){
   if(b.dataset.period==='year'&&overviewMode==='month')overviewYear=months.overview.slice(0,4);

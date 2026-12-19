@@ -1,6 +1,9 @@
 'use strict';
 (function(root){
-const kinds={personal:{in:['薪資','獎金','退款','其他收入'],out:['餐飲','交通','日用品','居住','繳費','醫療','休閒','國外旅遊','其他支出']},stall:{in:['銷售','其他收入'],out:['食材','包材','員工薪資','水電瓦斯','其他營業支出']}};
+const secondarySalary='第二人薪資';
+const secondaryName=db=>db.secondaryIncomeName||'第二人';
+const cashCategory=(db,cat)=>cat===secondarySalary?secondaryName(db)+'薪資':cat;
+const kinds={personal:{in:['薪資',secondarySalary,'獎金','退款','其他收入'],out:['餐飲','交通','日用品','居住','繳費','醫療','休閒','國外旅遊','其他支出']},stall:{in:['銷售','其他收入'],out:['食材','包材','員工薪資','水電瓦斯','其他營業支出']}};
 const trades={buy:'買進',open:'期初持股',sell:'賣出',div:'現金股息',quote:'手動市價'};
 const currencies={KRW:'韓元',JPY:'日圓',USD:'美元',EUR:'歐元',HKD:'港幣',THB:'泰銖',SGD:'新加坡幣',CNY:'人民幣',MYR:'馬來西亞令吉',VND:'越南盾',PHP:'菲律賓披索',IDR:'印尼盾',AUD:'澳幣',CAD:'加幣',GBP:'英鎊',NZD:'紐幣',CHF:'瑞士法郎',SEK:'瑞典克朗',MOP:'澳門幣',TWD:'新台幣'};
 const zeroDecimals=new Set(['KRW','JPY','VND']);
@@ -118,6 +121,10 @@ function cleanRecord(r,key){
 function validate(db){
  req(db&&['three-ledgers/1','three-ledgers/2','three-ledgers/3'].includes(db.schema),'不是三本帳的備份。');
  const out=empty(); const ids=new Set(), seqs=new Set();
+ if(db.secondaryIncomeName!==undefined){
+  req(str(db.secondaryIncomeName,12)&&db.secondaryIncomeName===db.secondaryIncomeName.trim()&&!/[\x00-\x1f\x7f]/.test(db.secondaryIncomeName),'第二人名稱格式不正確。');
+  if(db.secondaryIncomeName)out.secondaryIncomeName=db.secondaryIncomeName;
+ }
  for(const k of ['personal','stall','stocks','jointStocks','funding']){
   if(db.schema==='three-ledgers/1'&&(k==='jointStocks'||k==='funding'))continue;
   req(Array.isArray(db[k])&&db[k].length<=15000,'備份資料欄位或筆數不正確。');
@@ -176,9 +183,9 @@ function billImport(raw){
 }
 function cash(xs,month){
  const rows=xs.filter(x=>x.date.slice(0,month.length)===month).sort((a,b)=>cmp(b,a));
- let income=0,out=0;const categories=new Map(),days=new Set();
- for(const x of rows){if(x.type==='in'){income+=x.amount;if(x.cat==='銷售')days.add(x.date);}else{out+=x.amount;categories.set(x.cat,(categories.get(x.cat)||0)+x.amount)}}
- return {income,out,net:income-out,rows,days:days.size,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
+ let income=0,secondaryIncome=0,out=0;const categories=new Map(),days=new Set();
+ for(const x of rows){if(x.type==='in'){income+=x.amount;if(x.cat===secondarySalary)secondaryIncome+=x.amount;if(x.cat==='銷售')days.add(x.date);}else{out+=x.amount;categories.set(x.cat,(categories.get(x.cat)||0)+x.amount)}}
+ return {income,secondaryIncome,out,net:income-out,rows,days:days.size,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
 }
 function annual(db,year){
  req(typeof year==='string'&&/^[0-9]{4}$/.test(year),'請選擇有效的年度。');
@@ -304,7 +311,7 @@ function csvRows(db,key,month){
  const v=x=>x===undefined?'':x/100;
  if(key==='personal')
   return [['日期','類型','分類','金額（新台幣）','備註','旅遊名稱','原幣','原幣金額','輸入匯率（台幣／1 原幣）','實扣台幣'],
-    ...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note,r.travel?.trip??'',r.travel?.currency??'',v(r.travel?.foreign),r.travel?.rate??'',v(r.travel?.actual??undefined)])];
+    ...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',cashCategory(db,r.cat),v(r.amount),r.note,r.travel?.trip??'',r.travel?.currency??'',v(r.travel?.foreign),r.travel?.rate??'',v(r.travel?.actual??undefined)])];
  if(key==='stall')
   return [['日期','類型','分類','金額（新台幣）','備註'],...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note])];
  if(key==='funding')return [['日期','合資人','本金異動','金額（新台幣）','備註'],...sorted(db.funding).map(r=>[r.date,r.partner,fundingTypes[r.type],v(r.amount),r.note])];
@@ -315,6 +322,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,annual,billsFor,billImport,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,annual,billsFor,billImport,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);

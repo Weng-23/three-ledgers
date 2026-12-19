@@ -85,3 +85,7 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .shift-cell.early{background:#e3edd7;color:#234734}.shift-cell.late{background:#dbe7f0;color:#1c425c}
 .shift-cell.rest{background:#f0e8e0;color:#683c2a}.shift-cell.unset{color:#526359}
 .shift-cell[aria-current=date]{border:2px solid var(--accent)}
+
+.personal-income-stats .stat:last-child{grid-column:1/-1}
+.income-name-settings{display:flex;justify-content:flex-end;margin:-.18rem 0 .8rem}
+.income-name-settings .plain{font-size:.85rem}
