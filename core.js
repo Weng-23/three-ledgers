@@ -2,7 +2,8 @@
 (function(root){
 const kinds={personal:{in:['薪資','獎金','退款','其他收入'],out:['餐飲','交通','日用品','居住','繳費','醫療','休閒','其他支出']},stall:{in:['銷售','其他收入'],out:['食材','包材','員工薪資','水電瓦斯','其他營業支出']}};
 const trades={buy:'買進',sell:'賣出',div:'現金股息',quote:'手動市價'};
-const empty=()=>({schema:'three-ledgers/1',personal:[],stall:[],stocks:[]});
+const fundingTypes={put:'投入本金',take:'退回本金'};
+const empty=()=>({schema:'three-ledgers/2',personal:[],stall:[],stocks:[],jointStocks:[],funding:[]});
 const dateOk=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const MAX=1000000000000;
 const int=(n,min=0,max=MAX)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -35,7 +36,11 @@ function portfolio(xs,month=''){
 function cleanRecord(r,key){
  req(r&&str(r.id,80,1)&&dateOk(r.date)&&int(r.seq,1,1e8)&&str(r.note,240),'日期、流水號或備註格式不正確。');
  const v={id:r.id,seq:r.seq,date:r.date,note:r.note};
- if(key!=='stocks'){
+ if(key==='funding'){
+  req(Object.hasOwn(fundingTypes,r.type)&&str(r.partner,28,1)&&r.partner===r.partner.trim()&&int(r.amount,1),'請填合資人及大於零的本金金額。');
+  return {...v,type:r.type,partner:r.partner,amount:r.amount};
+ }
+ if(key==='personal'||key==='stall'){
   req(Object.hasOwn(kinds[key],r.type)&&kinds[key][r.type].includes(r.cat)&&int(r.amount,1),'帳目類別或金額不正確。');
   return {...v,type:r.type,cat:r.cat,amount:r.amount};
  }
@@ -48,13 +53,16 @@ function cleanRecord(r,key){
  return {...s,price:r.price,qty:r.qty,fee:r.fee};
 }
 function validate(db){
- req(db&&db.schema==='three-ledgers/1','不是三本帳的備份。');
+ req(db&&['three-ledgers/1','three-ledgers/2'].includes(db.schema),'不是三本帳的備份。');
  const out=empty(); const ids=new Set(), seqs=new Set();
- for(const k of ['personal','stall','stocks']){
+ for(const k of Object.keys(empty()).filter(k=>k!=='schema')){
+  if(db.schema==='three-ledgers/1'&&(k==='jointStocks'||k==='funding'))continue;
   req(Array.isArray(db[k])&&db[k].length<=15000,'備份資料欄位或筆數不正確。');
   out[k]=db[k].map(r=>{const s=cleanRecord(r,k);req(!ids.has(s.id)&&!seqs.has(s.seq),'備份有重複記錄。');ids.add(s.id);seqs.add(s.seq);return s});
  }
  portfolio(out.stocks);
+ portfolio(out.jointStocks);
+ capital(out.funding);
  return out;
 }
 function cash(xs,month){
@@ -63,5 +71,35 @@ function cash(xs,month){
  for(const x of rows){if(x.type==='in'){income+=x.amount;if(x.cat==='銷售')days.add(x.date);}else{out+=x.amount;categories.set(x.cat,(categories.get(x.cat)||0)+x.amount)}}
  return {income,out,net:income-out,rows,days:days.size,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
 }
-root.BookCore={kinds,trades,empty,validate,portfolio,cash,money,dateOk,cmp};
+function capital(xs,asOfMonth=''){
+ const map=new Map();
+ for(const r of [...xs].sort(cmp)){
+  if(asOfMonth&&r.date.slice(0,7)>asOfMonth)break;
+  const a=map.get(r.partner)||{partner:r.partner,put:0,take:0,net:0};
+  if(r.type==='put')a.put+=r.amount;else a.take+=r.amount;
+  a.net=a.put-a.take;req(a.net>=0,r.partner+' 的退回本金超過 '+r.date+' 當時投入的本金。');
+  req(Number.isSafeInteger(a.put)&&Number.isSafeInteger(a.take),'出資金額太大。');
+  map.set(r.partner,a);
+ }
+ const members=[...map.values()].sort((a,b)=>a.partner.localeCompare(b.partner,'zh-Hant'));
+ const total=members.reduce((n,x)=>n+x.net,0);req(Number.isSafeInteger(total),'出資金額太大。');
+ return {total,members};
+}
+function splitAmount(total,members){
+ req(Number.isSafeInteger(total),'金額超出範圍。');
+ const basis=members.reduce((n,p)=>n+BigInt(p.net),0n);
+ if(basis===0n)return [];
+ const abs=BigInt(Math.abs(total)), sign=total<0?-1:1;
+ let left=abs;
+ const rows=members.map(p=>{const value=abs*BigInt(p.net),q=value/basis;left-=q;return {...p,q,rem:value%basis}});
+ const byRem=[...rows].sort((a,b)=>a.rem>b.rem?-1:a.rem<b.rem?1:a.partner.localeCompare(b.partner,'zh-Hant'));
+ for(let i=0;left>0n;i++,left--)byRem[i].q+=1n;
+ return rows.map(({q,rem,...p})=>({...p,ratio:p.net/Number(basis),allocation:Number(q)*sign||0}));
+}
+function jointMonth(stocks,funding,month){
+ const p=portfolio(stocks.filter(e=>e.date.slice(0,7)<=month),month);
+ const cap=capital(funding,month),amount=p.monthRealized+p.monthDividend;
+ return {amount,capital:cap.total,members:cap.members,split:splitAmount(amount,cap.members),monthRealized:p.monthRealized,monthDividend:p.monthDividend};
+}
+root.BookCore={kinds,trades,fundingTypes,empty,validate,portfolio,cash,money,dateOk,cmp,capital,splitAmount,jointMonth};
 })(typeof module==='object'?module.exports:globalThis);

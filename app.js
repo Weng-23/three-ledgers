@@ -9,7 +9,7 @@ const dl=(n,d,t)=>{const url=URL.createObjectURL(new Blob([d],{type:t})),a=docum
 const moneyInput=(n)=>n===undefined?'':(n/100).toFixed(2).replace(/\.00$/,'');
 const css=(x,stock=false)=>x<0?(stock?'good':'bad'):x>0?(stock?'bad':'good'):'';
 const metric=(name,v,t='')=>'<div class="stat"><span>'+name+'</span><b class="'+t+'">'+v+'</b></div>';
-let db=C.empty(),tab='personal',months={personal:today().slice(0,7),stall:today().slice(0,7),stocks:today().slice(0,7)},edit=null,offline=false,badStorage=false,recovery=false,tt;
+let db=C.empty(),tab='personal',stockBook='stocks',months={personal:today().slice(0,7),stall:today().slice(0,7),stocks:today().slice(0,7),jointStocks:today().slice(0,7)},edit=null,offline=false,badStorage=false,recovery=false,tt;
 try{const raw=localStorage.getItem(KEY);if(raw)try{db=C.validate(JSON.parse(raw))}catch{recovery=true;badStorage=true}}catch{badStorage=true}
 function flash(text){const e=$('notice');e.className='toast';e.textContent=text;clearTimeout(tt);tt=setTimeout(()=>{e.className='';e.textContent=''},3300)}
 function save(candidate,allowRecovery=false){
@@ -20,11 +20,12 @@ function save(candidate,allowRecovery=false){
 }
 function status(){$('state').textContent=badStorage?'儲存異常':offline?'離線已就緒':'本機記錄'}
 const top=(style,label,n,desc)=>'<section class="hero '+style+'"><p>'+label+'</p><strong>'+n+'</strong><small>'+desc+'</small></section>';
-const monthbar=()=>'<div class="month"><button type="button" class="plain" data-m="-1" aria-label="上個月">‹</button><input aria-label="顯示月份" id="month" type="month" min="1900-01" max="9998-12" value="'+H(months[tab])+'"><button type="button" class="plain" data-m="1" aria-label="下個月">›</button><button type="button" class="plain" data-now>本月</button></div>';
+const monthKey=()=>tab==='stocks'?stockBook:tab;
+const monthbar=()=>'<div class="month"><button type="button" class="plain" data-m="-1" aria-label="上個月">‹</button><input aria-label="顯示月份" id="month" type="month" min="1900-01" max="9998-12" value="'+H(months[monthKey()])+'"><button type="button" class="plain" data-m="1" aria-label="下個月">›</button><button type="button" class="plain" data-now>本月</button></div>';
 const action=(s,a)=>'<button type="button" class="primary" data-add="'+a+'">'+s+'</button>';
 const row=(title,detail,amount,id,cls='')=>'<button class="entry" type="button" data-edit="'+H(id)+'"><div><b>'+title+'</b><small>'+detail+'</small></div><span class="'+cls+'">'+amount+'</span></button>';
 function cashView(){
- const x=C.cash(db[tab],months[tab]), business=tab==='stall';
+ const x=C.cash(db[tab],months[monthKey()]), business=tab==='stall';
  const rows=x.rows.map(e=>row(H(e.cat),H(e.date)+(e.note?'　'+H(e.note):''),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
  return monthbar()+top(business?'stall':'',business?'本月營業淨利':'本月結餘',val(x.net),business?'營業收入減營業支出，不含個人花費':'個人收入減個人支出，不含攤販與股票')+
  '<div class="stats">'+metric(business?'營業收入':'個人收入',val(x.income))+metric(business?'營業支出':'個人支出',val(x.out))+'</div>'+
@@ -34,9 +35,9 @@ function cashView(){
  (x.categories.length?'<section class="panel"><h2>支出按類別</h2><div class="stats">'+x.categories.map(([n,v])=>metric(H(n),val(v))).join('')+'</div></section>':'');
 }
 function stocksView(){
- const p=C.portfolio(db.stocks,months.stocks),rows=db.stocks.filter(e=>e.date.slice(0,7)===months.stocks).sort((a,b)=>C.cmp(b,a));
+ const month=months[stockBook],p=C.portfolio(db[stockBook],month),rows=db[stockBook].filter(e=>e.date.slice(0,7)===month).sort((a,b)=>C.cmp(b,a));
  const total=p.realized+p.unrealized+p.dividend;
- return monthbar()+top('stocks','目前持股市值'+(p.missing?'（已填價）':''),p.holdings.length===0?val(0):p.missing===p.holdings.length?'未填市價':val(p.assets),p.missing?p.missing+' 檔未填市價，未列入估值。':'依手動更新的市價估算，不含交割帳戶現金。')+
+ return stockTabs()+monthbar()+(stockBook==='jointStocks'?jointPanel(month):'')+top('stocks','目前持股市值'+(p.missing?'（已填價）':''),p.holdings.length===0?val(0):p.missing===p.holdings.length?'未填市價':val(p.assets),p.missing?p.missing+' 檔未填市價，未列入估值。':'依手動更新的市價估算，不含交割帳戶現金。')+
  '<div class="stats">'+metric('本月已實現損益',val(p.monthRealized),css(p.monthRealized,true))+metric('本月入帳股息',val(p.monthDividend))+metric('累計已實現損益',val(p.realized),css(p.realized,true))+metric('累計入帳股息',val(p.dividend))+metric('未實現損益'+(p.missing?'（部分）':''),p.holdings.length&&p.missing===p.holdings.length?'—':val(p.unrealized),css(p.unrealized,true))+metric(p.missing?'累計損益＋股息（不完整）':'累計損益＋股息',p.missing===p.holdings.length&&p.holdings.length?'—':val(total),css(total,true))+'</div>'+
  '<div class="twocol">'+action('＋ 買進','buy')+action('＋ 賣出','sell')+action('＋ 股息','div')+action('更新市價','quote')+'</div>'+
  '<section class="panel"><div class="between"><h2>目前持股</h2><span class="tag">'+p.holdings.length+' 檔</span></div>'+
@@ -45,9 +46,22 @@ function stocksView(){
  (rows.map(e=>row(H(e.name||e.code)+' · '+C.trades[e.type],H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),e.type==='div'?val(e.amount):val(e.price)+(e.qty?'／股':''),e.id)).join('')||'<p class="empty">本月尚無交易。</p>')+
  '<p class="hint">交易以股數記錄，採移動平均成本。買進費用計入成本，賣出費稅從收入扣除。股息填實際入帳總額，不是每股金額。股價要手動輸入，不是即時報價。</p></section>';
 }
+function stockTabs(){
+ return '<div class="stocktabs" aria-label="選擇股票帳本"><button type="button" class="plain" data-stock="stocks" aria-pressed="'+(stockBook==='stocks')+'">個人持股</button><button type="button" class="plain" data-stock="jointStocks" aria-pressed="'+(stockBook==='jointStocks')+'">合資投資</button></div>';
+}
+function jointPanel(month){
+ const j=C.jointMonth(db.jointStocks,db.funding,month);
+ const f=db.funding.filter(e=>e.date.slice(0,7)===month).sort((a,b)=>C.cmp(b,a));
+ const members=j.split.map(p=>'<div class="entry"><div><b>'+H(p.partner)+'</b><small>月底淨出資 '+val(p.net)+' · '+num(p.ratio*100)+'%</small></div><span class="'+css(p.allocation,true)+'">'+val(p.allocation)+'</span></div>').join('');
+ return '<section class="panel"><div class="between"><h2>合資分潤試算</h2><span class="tag">'+H(month)+'</span></div><div class="stats">'+metric('本月底淨出資',val(j.capital))+metric('本月已實現盈虧＋股息',val(j.amount),css(j.amount,true))+'</div>'+
+ (members||'<p class="empty">先新增合資人的投入本金，才會顯示各自分攤。</p>')+
+ '<p class="hint">用當月底淨出資比例試算，未賣出漲跌不分。若月中有人增減出資，或另有約定，請依實際協議結算；這裡不會自動付款，也不記錄已分配金額。</p></section>'+
+ '<section class="panel"><div class="between"><h2>出資紀錄</h2><button type="button" class="primary" data-fund>＋ 記本金</button></div>'+
+ (f.map(e=>row(H(e.partner)+' · '+C.fundingTypes[e.type],H(e.date)+(e.note?'　'+H(e.note):''),(e.type==='take'?'−':'+')+val(e.amount),e.id)).join('')||'<p class="empty">本月沒有本金異動。</p>')+'</section>';
+}
 function backupView(){
  return top('','資料留在本機','備份三本帳','不需綁銀行、券商或匯入舊試算表。')+
- '<section class="panel"><h2>整本帶走</h2><p class="hint note">JSON 備份包含三套帳的資料，換手機或重新安裝前請先匯出。不要公開分享備份。</p><button type="button" class="primary full" data-export>匯出備份（JSON）</button><button type="button" class="plain full" data-import>用備份還原</button><input type="file" class="hide" id="file" accept=".json,application/json" aria-label="選擇三本帳備份"></section>'+
+ '<section class="panel"><h2>整本帶走</h2><p class="hint note">JSON 備份包含個人、攤販、個人股票和合資的資料，換手機或重新安裝前請先匯出。不要公開分享備份。</p><button type="button" class="primary full" data-export>匯出備份（JSON）</button><button type="button" class="plain full" data-import>用備份還原</button><input type="file" class="hide" id="file" accept=".json,application/json" aria-label="選擇三本帳備份"></section>'+
  '<section class="panel"><h2>先試幾筆假資料</h2><p class="hint">試用時可用假資料，點一筆紀錄即可編輯或刪除。正式網址若改變，本機資料不會自動搬移，請先匯出再還原。</p><p class="hint">清除瀏覽器資料、移除 App 或更換手機可能遺失紀錄；試用版沒有跨裝置同步。</p></section>'+
  (recovery?'<section class="panel"><h2>偵測到舊資料無法讀取</h2><p>原始資料仍在裝置內，未被覆蓋。</p><button type="button" class="plain full" data-raw>下載原始資料</button></section>':'');
 }
@@ -61,11 +75,17 @@ const sel=(title,id,list,value)=>'<label>'+title+'<select id="'+id+'">'+list.map
 const cashOpts=(k,t)=>C.kinds[k][t].map(n=>[n,n]);
 const dollars='inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"';
 function openForm(type,id=null,code='',date=null){
- const old=id?db[tab].find(e=>e.id===id):null;if(id&&!old)return;
- type=old?.type??type; const same=code?db.stocks.filter(e=>e.code===code&&e.name).sort((a,b)=>C.cmp(b,a))[0]:null;
- edit={key:tab,id,type};
- let fields=inp('日期','date','date',old?.date??date??(months[tab]===today().slice(0,7)?today():months[tab]+'-01'),'required');
- if(tab==='stocks'){
+ const key=type==='put'||type==='take'||(tab==='stocks'&&stockBook==='jointStocks'&&db.funding.some(e=>e.id===id))?'funding':tab==='stocks'?stockBook:tab;
+ const old=id?db[key].find(e=>e.id===id):null;if(id&&!old)return;
+ type=old?.type??type; const same=code?db[key].filter(e=>e.code===code&&e.name).sort((a,b)=>C.cmp(b,a))[0]:null;
+ edit={key,id,type};
+ let fields=inp('日期','date','date',old?.date??date??(months[monthKey()]===today().slice(0,7)?today():months[monthKey()]+'-01'),'required');
+ if(key==='funding'){
+  const names=[...new Set(db.funding.map(x=>x.partner))];
+  fields+=sel('本金異動','type',Object.entries(C.fundingTypes),type)+inp('合資人暱稱','partner','text',old?.partner??'','list="partners" placeholder="例如：我" maxlength="28" required')+
+   '<datalist id="partners">'+names.map(name=>'<option value="'+H(name)+'"></option>').join('')+'</datalist>'+
+   inp('本金金額（新台幣）','amount','text',moneyInput(old?.amount),dollars+' required')+'<p class="hint">只記投入或退回的本金，不要把股息或分潤當本金填入。同一人請使用同一個暱稱。</p>';
+ }else if(tab==='stocks'){
   fields+=sel('記錄類型','type',Object.entries(C.trades),type);
   fields+='<div class="twocol">'+inp('台股代號','code','text',old?.code??code,'placeholder="例如 0050" autocomplete="off" maxlength="12" required')+inp('中文名稱（選填）','stockname','text',old?.name??same?.name??'','placeholder="例如 元大台灣50" maxlength="40"')+'</div>';
   fields+='<div id="tradeQty">'+inp('股數（不是張數）','qty','number',old?.qty??'','min="1" step="1"')+'</div>';
@@ -76,9 +96,9 @@ function openForm(type,id=null,code='',date=null){
   fields+=sel('類型','type',[['in',tab==='stall'?'營業收入':'收入'],['out',tab==='stall'?'營業支出':'支出']],type)+sel('分類','cat',cashOpts(tab,type),old?.cat)+inp('金額（新台幣）','amount','text',moneyInput(old?.amount),dollars+' required');
  }
  fields+=inp('備註（選填）','entrynote','text',old?.note??'','maxlength="240"');
- $('edit-title').textContent=id?'編輯紀錄':tab==='stocks'?C.trades[type]:type==='in'?'新增收入':'新增支出';
+ $('edit-title').textContent=id?'編輯紀錄':key==='funding'?'新增本金紀錄':tab==='stocks'?C.trades[type]:type==='in'?'新增收入':'新增支出';
  $('fields').innerHTML=fields;$('form-error').textContent='';$('remove').classList.toggle('hide',!id);
- if(tab==='stocks')tradeFields();
+ if(tab==='stocks'&&key!=='funding')tradeFields();
  $('edit').showModal();
 }
 function tradeFields(){
@@ -87,7 +107,7 @@ function tradeFields(){
   const g=$('trade'+n);g.classList.toggle('hide',!on);g.querySelector('input').disabled=!on;
  }
 }
-$('fields').addEventListener('change',e=>{if(e.target.id!=='type')return;if(edit.key==='stocks')tradeFields();else $('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('')});
+$('fields').addEventListener('change',e=>{if(e.target.id!=='type')return;if(['stocks','jointStocks'].includes(edit.key))tradeFields();else if(edit.key!=='funding')$('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('')});
 function confirmAction(question,btn){
  $('confirm-text').textContent=question;$('confirm-go').textContent=btn;
  const d=$('confirm');d.returnValue='';return new Promise(r=>{d.addEventListener('close',()=>r(d.returnValue==='yes'),{once:true});d.showModal()});
@@ -97,13 +117,14 @@ $('entry').addEventListener('submit',e=>{
  const seq=old?.seq??Object.values(db).filter(Array.isArray).flat().reduce((a,r)=>Math.max(a,r.seq),0)+1;
  const r={id:old?.id??Date.now().toString(36)+'-'+seq.toString(36)+'-'+Math.random().toString(36).slice(2,8),seq,date:$('date').value,note:$('entrynote').value.trim(),type};
  try{
-  if(edit.key==='stocks'){
+  if(edit.key==='funding'){r.partner=$('partner').value.trim();r.amount=C.money($('amount').value);}
+  else if(['stocks','jointStocks'].includes(edit.key)){
    r.code=$('code').value.trim().toUpperCase();r.name=$('stockname').value.trim();
    if(type==='div')r.amount=C.money($('amount').value);
    else {r.price=C.money($('price').value);if(type!=='quote'){r.qty=Number($('qty').value);r.fee=C.money($('fee').value||'0');}}
   }else{r.cat=$('cat').value;r.amount=C.money($('amount').value)}
   const rowList=old?db[edit.key].map(x=>x.id===old.id?r:x):[...db[edit.key],r];
-  save({...db,[edit.key]:rowList});months[edit.key]=r.date.slice(0,7);$('edit').close();render();flash('已儲存在本機');
+  save({...db,[edit.key]:rowList});months[edit.key==='funding'?'jointStocks':edit.key]=r.date.slice(0,7);$('edit').close();render();flash('已儲存在本機');
  }catch(err){$('form-error').textContent=err.message}
 });
 $('cancel').onclick=()=>$('edit').close();
@@ -112,18 +133,20 @@ $('remove').onclick=async()=>{
  try{save({...db,[x.key]:db[x.key].filter(r=>r.id!==x.id)});$('edit').close();render();flash('已刪除')}catch(err){$('form-error').textContent=err.message}
 };
 $('main').addEventListener('change',async e=>{
- if(e.target.id==='month'){if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){months[tab]=e.target.value;render()}return;}
+ if(e.target.id==='month'){if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){months[monthKey()]=e.target.value;render()}return;}
  if(e.target.id!=='file')return;
  const f=e.target.files?.[0];e.target.value='';if(!f)return;
  try{if(f.size>12000000)throw Error('檔案過大。');const newDb=C.validate(JSON.parse(await f.text()));
-  const count=newDb.personal.length+newDb.stall.length+newDb.stocks.length;
-  if(!await confirmAction('這份備份有 '+count+' 筆，還原會取代目前三套帳的全部紀錄。請先確認已備份現有資料。','取代並還原'))return;
+  const count=Object.values(newDb).filter(Array.isArray).reduce((n,x)=>n+x.length,0);
+  if(!await confirmAction('這份備份有 '+count+' 筆，還原會取代目前所有帳本及合資紀錄。請先確認已備份現有資料。','取代並還原'))return;
   save(newDb,true);render();flash('備份已還原');}catch(err){flash('還原失敗：'+err.message);}
 });
 $('main').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
- if(b.dataset.m){const d=new Date(months[tab]+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+Number(b.dataset.m));if(d.getUTCFullYear()>=1900&&d.getUTCFullYear()<=9998){months[tab]=d.toISOString().slice(0,7);render()}return;}
- if(Object.hasOwn(b.dataset,'now')){months[tab]=today().slice(0,7);render()}
+ if(b.dataset.m){const d=new Date(months[monthKey()]+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+Number(b.dataset.m));if(d.getUTCFullYear()>=1900&&d.getUTCFullYear()<=9998){months[monthKey()]=d.toISOString().slice(0,7);render()}return;}
+ if(Object.hasOwn(b.dataset,'now')){months[monthKey()]=today().slice(0,7);render()}
+ if(b.dataset.stock){stockBook=b.dataset.stock;render();return;}
+ if(Object.hasOwn(b.dataset,'fund'))openForm('put');
  if(b.dataset.add)openForm(b.dataset.add);
  if(b.dataset.edit)openForm('',b.dataset.edit);
  if(b.dataset.quote)openForm('quote',null,b.dataset.quote,today());
@@ -134,7 +157,7 @@ $('main').addEventListener('click',e=>{
 document.querySelector('.nav').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;render();window.scrollTo(0,0)});
 render();
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
- navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{offline=true;status()}).catch(()=>{});
+ navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{offline=true;status()}).catch(()=>{});
 }
 
 })();
