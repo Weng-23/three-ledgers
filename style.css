@@ -55,3 +55,11 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .stock-value-hero .stock-value-grid strong{display:block;font-size:clamp(1.15rem,5vw,2rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .stock-value-hero .stock-value-grid p{margin-bottom:.3rem}
 .stock-value-hero small{margin-top:.8rem}
+
+.bill-row{border-top:1px solid var(--line);margin-top:.65rem;padding-top:.65rem}
+.bill-row h3{margin:0;font-size:1rem;overflow-wrap:anywhere}
+.bill-row .between>div{min-width:0}
+.bill-row small{color:var(--muted)}
+.bill-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.45rem}
+.bill-actions button{font-size:.85rem;padding-inline:.65rem}
+#bill-paste{display:block;width:100%;margin-top:.35rem;border:1px solid var(--line);border-radius:.55rem;padding:.65rem;font:inherit;color:inherit;background:var(--panel);resize:vertical}
