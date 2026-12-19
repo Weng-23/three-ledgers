@@ -161,6 +161,14 @@ const sel=(title,id,list,value)=>'<label>'+title+'<select id="'+id+'">'+list.map
 const cashOpts=(k,t)=>C.kinds[k][t].map(n=>[n,n]);
 const tripOpts=Object.entries(C.currencies).map(([code,label])=>[code,label+' '+code]);
 const dollars='inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"';
+const feeSettingsKey=key=>KEY+'-broker-fee-'+key;
+function savedFeeConfig(key){
+ try{
+  const v=JSON.parse(localStorage.getItem(feeSettingsKey(key)));
+  if(!v||!Number.isSafeInteger(v.minimum)||v.minimum<0||v.minimum>1e12)return null;
+  C.brokerRate(v.rate);return v;
+ }catch{return null}
+}
 const entryType=()=>$('type')?.value??$('fields').querySelector('[name="trade-choice"]:checked')?.value;
 function tradePicker(options,current){
  return '<fieldset class="trade-picker"><legend>選擇操作</legend><div class="trade-options">'+options.map(([value,label])=>'<label><input type="radio" name="trade-choice" value="'+value+'"'+(current===value?' checked':'')+'><span>'+label+'</span></label>').join('')+'</div></fieldset>';
@@ -171,7 +179,7 @@ function openForm(type,id=null,code='',date=null,category=null){
  const key=type==='put'||type==='take'||(tab==='stocks'&&stockBook==='jointStocks'&&db.funding.some(e=>e.id===id))?'funding':tab==='stocks'?stockBook:tab;
  const old=id?db[key].find(e=>e.id===id):null;if(id&&!old)return;
  type=old?.type??type; const same=code?db[key].filter(e=>e.code===code&&e.name).sort((a,b)=>C.cmp(b,a))[0]:null;
- edit={key,id,type};
+ edit={key,id,type,legacySell:old?.type==='sell'&&old.tax===undefined};
  let fields=inp('日期','date','date',old?.date??date??(months[monthKey()]===today().slice(0,7)?today():months[monthKey()]+'-01'),'required');
  if(key==='funding'){
   const names=[...new Set(db.funding.map(x=>x.partner))];
@@ -183,7 +191,16 @@ function openForm(type,id=null,code='',date=null,category=null){
   fields+='<div class="twocol">'+inp('台股代號','code','text',old?.code??code,'placeholder="例如 0050" autocomplete="off" maxlength="12" required')+inp('中文名稱（選填）','stockname','text',old?.name??same?.name??'','placeholder="例如 元大台灣50" maxlength="40"')+'</div>';
   fields+='<div id="tradeQty">'+inp('股數（不是張數）','qty','number',old?.qty??'','min="1" step="1"')+'</div>';
   fields+='<div id="tradePrice">'+inp('每股價格','price','text',moneyInput(old?.price),dollars)+'</div>';
-  fields+='<div id="tradeFee">'+inp('費用與交易稅合計','fee','text',moneyInput(old?.fee??0),dollars)+'</div>';
+  const config=savedFeeConfig(key);
+  fields+='<div id="tradeFee"><label><span id="fee-label">券商手續費</span><input id="fee" type="text" value="'+H(moneyInput(old?.fee===undefined?undefined:old.fee-(old.tax??0)))+'" '+dollars+'></label>'+
+   '<p class="hint" id="broker-fee-result" aria-live="polite"></p><details id="fee-settings"><summary>設定手續費試算</summary><div class="twocol">'+
+   inp('折扣後費率（%）','fee-rate','text',config?.rate??'',dollars+' placeholder="例如 0.1425"')+
+   inp('最低手續費（台幣）','fee-min','text',moneyInput(config?.minimum),dollars+' placeholder="無低消填 0"')+
+   '</div><button type="button" class="plain" id="save-fee-settings">設為本帳本預設</button><p class="hint" id="fee-settings-note" aria-live="polite">請依券商及整股／零股條件填寫。清空兩欄再按儲存預設，就可取消。</p></details></div>';
+  fields+='<div id="tradeTax">'+sel('賣出證交稅類型','tax-kind',[['','請選類型／手動填稅額'],['stock','一般股票 0.3%'],['etf','一般 ETF 0.1%'],['day','符合優惠的現股當沖 0.15%']],C.knownTaxKind(old?.code??code))+
+   inp('實際證交稅（選填，可覆蓋試算）','tax-actual','text',moneyInput(old?.tax),dollars+' placeholder="留空用試算；免稅可填 0"')+
+   '<p class="hint" id="trade-tax-result" aria-live="polite"></p><p class="hint">試算以單筆成交額計，實扣以券商對帳單為準。債券 ETF、部分當沖或多筆合併請填對帳單稅額。</p></div>'+
+   '<p class="hint" id="legacy-fees">這是舊紀錄，原本的手續費與證交稅合計保留，不再加一次稅。</p>';
   fields+='<div id="tradeDiv">'+inp('實際入帳股息總額','amount','text',moneyInput(old?.type==='div'?old.amount:undefined),dollars)+'</div>';
   if(quick)fields+='<p class="hint" id="trade-mode-hint" aria-live="polite"></p>';
   fields+='<div id="tradeOpen">'+inp('期初持股總成本','open-total','text',moneyInput(old?.type==='open'?old.amount:undefined),dollars)+'</div>';
@@ -211,7 +228,66 @@ function tradeFields(){
   const g=$('trade'+n);g.classList.toggle('hide',!on);g.querySelector('input').disabled=!on;
  }
  const hint=$('trade-mode-hint');
- if(hint)hint.textContent=type==='quote'?'填最新每股市價，只更新估值，不會改股數。':'填實際成交的股數、每股成交價和費稅。';
+ if(hint)hint.textContent=type==='quote'?'填最新每股市價，只更新估值，不會改股數。':'填實際成交的股數和價格。';
+ const legacy=type==='sell'&&edit.legacySell;
+ $('fee-settings').classList.toggle('hide',legacy);
+ $('broker-fee-result').classList.toggle('hide',legacy);
+ const tax=type==='sell'&&!edit.legacySell;
+ $('tradeTax').classList.toggle('hide',!tax);
+ $('tradeTax').querySelectorAll('input,select').forEach(e=>e.disabled=!tax);
+ $('legacy-fees').classList.toggle('hide',type!=='sell'||!edit.legacySell);
+ $('fee-label').textContent=type==='sell'&&edit.legacySell?'原費用與交易稅合計':'券商手續費';
+ previewBrokerFee();if(tax)previewSaleTax();
+}
+function feeConfig(){
+ const rate=$('fee-rate').value.trim(),min=$('fee-min').value.trim();
+ if(!rate&&!min)return null;
+ if(!rate||!min)throw Error('請填手續費率及最低手續費，沒有低消請填 0。');
+ C.brokerRate(rate);
+ return {rate,minimum:C.money(min)};
+}
+function currentBrokerFee(){
+ const actual=$('fee').value.trim();
+ if(actual||entryType()==='sell'&&edit.legacySell)return C.money(actual||'0');
+ const cfg=feeConfig();
+ return cfg?C.brokerFee(Number($('qty').value),C.money($('price').value),cfg.rate,cfg.minimum):0;
+}
+function previewBrokerFee(){
+ const out=$('broker-fee-result'),type=entryType();
+ if(!out||!['buy','sell'].includes(type)||type==='sell'&&edit.legacySell)return;
+ const actual=$('fee').value.trim();
+ $('fee').placeholder='填實扣金額可覆蓋試算';
+ try{
+  if(actual){out.textContent='使用填入的券商手續費 '+val(currentBrokerFee());return;}
+  const cfg=feeConfig();
+  if(!cfg){out.textContent='尚未設定試算。可填實際手續費，留空會以 0 元記錄。';return;}
+  if(!$('qty').value||!$('price').value){out.textContent='填股數和價格後，會依設定試算。';return;}
+  const fee=currentBrokerFee();
+  $('fee').placeholder=moneyInput(fee);
+  out.textContent='預估券商手續費 '+val(fee)+'（'+cfg.rate+'%，最低 '+val(cfg.minimum)+'）';
+ }catch(err){out.textContent=err.message}
+}
+$('fields').addEventListener('click',e=>{
+ if(e.target.id!=='save-fee-settings'||!['stocks','jointStocks'].includes(edit.key))return;
+ const note=$('fee-settings-note');
+ try{
+  const cfg=feeConfig(),key=feeSettingsKey(edit.key);
+  if(cfg){localStorage.setItem(key,JSON.stringify(cfg));note.textContent='已儲存這本帳的預設。下次新增買賣會自動帶入。';}
+  else{localStorage.removeItem(key);note.textContent='已清除這本帳的預設。';}
+ }catch(err){note.textContent=err.message}
+});
+function currentSaleTax(){
+ const actual=$('tax-actual').value.trim();
+ return actual?C.money(actual):C.saleTax(Number($('qty').value),C.money($('price').value),$('date').value,$('tax-kind').value);
+}
+function previewSaleTax(){
+ if(!document.getElementById('trade-tax-result')||entryType()!=='sell'||edit.legacySell)return;
+ const out=$('trade-tax-result'),actual=$('tax-actual').value.trim();
+ if(!actual&&(!$('qty').value||!$('price').value)){out.textContent='輸入成交股數和每股價格後，會顯示預估證交稅。';return;}
+ try{
+  const amount=currentSaleTax(),fee=currentBrokerFee();
+  out.textContent=(actual?'使用填入的證交稅 ':'預估證交稅 ')+val(amount)+' · 費稅合計 '+val(fee+amount);
+ }catch(err){out.textContent=err.message}
 }
 const inTravel=()=>$('type')?.value==='out'&&$('cat')?.value==='國外旅遊';
 function getFx(){
@@ -230,12 +306,17 @@ function travelFields(){
   $('fx-result').textContent=(x.actual===null?'折合台幣：':'將記入實際扣款：')+val(x.amount)+(x.actual!==null&&x.estimated!==null?'（匯率試算 '+val(x.estimated)+'）':'');
  }catch(err){$('fx-result').textContent=err.message}
 }
-$('fields').addEventListener('input',e=>{if(e.target.id.startsWith('fx-'))travelFields()});
+$('fields').addEventListener('input',e=>{
+ if(e.target.id.startsWith('fx-'))travelFields();
+ if(e.target.id==='code'&&$('tax-kind'))$('tax-kind').value=C.knownTaxKind(e.target.value.trim().toUpperCase());
+ if(['qty','price','code','fee','tax-actual','date','fee-rate','fee-min'].includes(e.target.id)){previewBrokerFee();previewSaleTax();}
+});
 $('fields').addEventListener('change',e=>{
  if(e.target.name==='trade-choice'){
   if((edit.type==='quote')!==(e.target.value==='quote'))$('price').value='';
   edit.type=e.target.value;$('form-error').textContent='';tradeFields();return;
  }
+ if(['tax-kind','date'].includes(e.target.id))previewSaleTax();
  if(e.target.id==='type'){
   if(['stocks','jointStocks'].includes(edit.key))tradeFields();
   else if(['personal','stall'].includes(edit.key))$('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('');
@@ -289,7 +370,13 @@ $('entry').addEventListener('submit',e=>{
    r.code=$('code').value.trim().toUpperCase();r.name=$('stockname').value.trim();
    if(type==='div')r.amount=C.money($('amount').value);
    else if(type==='open'){r.amount=C.money($('open-total').value);r.qty=Number($('qty').value);}
-   else {r.price=C.money($('price').value);if(type!=='quote'){r.qty=Number($('qty').value);r.fee=C.money($('fee').value||'0');}}
+   else {
+    r.price=C.money($('price').value);
+    if(type!=='quote'){
+     r.qty=Number($('qty').value);r.fee=currentBrokerFee();
+     if(type==='sell'&&!edit.legacySell){r.tax=currentSaleTax();r.fee+=r.tax;}
+    }
+   }
   }else{
    r.cat=$('cat').value;
    if(edit.key==='personal'&&inTravel()){r.travel=getFx();r.amount=C.convertFx(r.travel).amount;}

@@ -39,3 +39,6 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .trade-options label{flex:1;display:flex;align-items:center;justify-content:center;gap:.3rem;min-width:0;min-height:44px;padding:.35rem .2rem;margin:.25rem 0 0;border:1px solid var(--line);border-radius:.55rem;background:#ecefe6;cursor:pointer}
 .trade-options label:has(input:checked){border-color:var(--accent);background:#e1ebdc;color:var(--accent)}
 .trade-options label input{flex:0 0 .95rem;width:.95rem;height:.95rem;min-height:0;margin:0;accent-color:var(--accent)}
+
+#fee-settings{margin:.55rem 0 .65rem;padding:.55rem;border:1px solid var(--line);border-radius:.55rem}
+#fee-settings summary{cursor:pointer;color:var(--accent);font-size:.88rem;font-weight:650}

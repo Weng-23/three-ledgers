@@ -12,6 +12,33 @@ const monthOk=s=>typeof s==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 const int=(n,min=0,max=MAX)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 function money(s){s=String(s).trim();if(!/^\d{1,11}(\.\d{1,2})?$/.test(s))throw Error('請輸入最多兩位小數的金額。');const [n,p='']=s.split('.'); const v=Number(n)*100+Number(p.padEnd(2,'0'));if(!int(v))throw Error('金額超出可輸入範圍。');return v}
 const req=(v,msg)=>{if(!v)throw Error(msg)};
+// Rates: Securities Transaction Tax Act arts. 2 and 2-2; whole-dollar estimate
+// follows broker guidance (truncate, minimum NT$1 for a taxable sale).
+const taxRates={stock:30,etf:10,day:15}; // basis points
+const knownTaxEtfs=new Set(['0050','0056','00878','00919']);
+function saleTax(qty,price,date,kind){
+ req(int(qty,1,1e7)&&int(price,1,1e8)&&qty*price<=MAX,'請填有效的成交股數和每股成交價。');
+ req(Object.hasOwn(taxRates,kind),'請選證交稅類型，或填對帳單上的稅額。');
+ if(kind==='day')req(dateOk(date)&&date>='2017-04-28'&&date<='2027-12-31','這個日期不在已確認的現股當沖優惠期間，請填實際稅額。');
+ const dollars=Number(BigInt(qty)*BigInt(price)*BigInt(taxRates[kind])/1000000n);
+ return Math.max(1,dollars)*100;
+}
+const knownTaxKind=code=>knownTaxEtfs.has(code)?'etf':'';
+function brokerRate(rate){
+ req(typeof rate==='string'&&/^\d{1,2}(\.\d{1,6})?$/.test(rate),'手續費率請用百分比數字，最多六位小數。');
+ const [a,b='']=rate.split('.'),value=BigInt(a+b.padEnd(6,'0'));
+ req(value<=10000000n,'手續費率不可超過 10%。');
+ return value;
+}
+function brokerFee(qty,price,rate,minimum){
+ req(int(qty,1,1e7)&&int(price,1,1e8)&&qty*price<=MAX,'請填有效的成交股數和每股成交價。');
+ req(int(minimum),'最低手續費有誤。');
+ const gross=BigInt(qty)*BigInt(price);
+ const whole=Number(gross*brokerRate(rate)/10000000000n)*100;
+ return Math.max(minimum,whole);
+}
+
+
 function rateValue(x){
  req(typeof x==='string'&&/^\d{1,7}(\.\d{1,8})?$/.test(x),'匯率須大於零，最多八位小數。');
  const [a,b='']=x.split('.'),r=BigInt(a+b.padEnd(8,'0'));
@@ -80,7 +107,12 @@ function cleanRecord(r,key){
  req(int(r.price,1,1e8),'每股價格須大於零且在範圍內。');
  if(r.type==='quote')return {...s,price:r.price};
  req(int(r.qty,1,1e7)&&int(r.fee)&&r.qty*r.price<=MAX&&!(r.type==='sell'&&r.fee>r.qty*r.price),'股數、價格或費稅有誤。');
- return {...s,price:r.price,qty:r.qty,fee:r.fee};
+ const trade={...s,price:r.price,qty:r.qty,fee:r.fee};
+ if(Object.hasOwn(r,'tax')){
+  req(r.type==='sell'&&int(r.tax,0,r.fee),'證交稅不得大於費稅合計。');
+  trade.tax=r.tax;
+ }
+ return trade;
 }
 function validate(db){
  req(db&&['three-ledgers/1','three-ledgers/2','three-ledgers/3'].includes(db.schema),'不是三本帳的備份。');
@@ -216,8 +248,8 @@ function csvRows(db,key,month){
   return [['結算月份','合資人','月結應分（負數為應補）','已分（負數為已補）','未分（負數為待補）','實際日期','這筆實付或收回','備註'],
    ...(j?.members??[]).flatMap(s=>{const rr=j.payments.filter(x=>x.partner===s.partner);const base=[month,s.partner,v(s.expected),v(s.paid),v(s.due)];return rr.length?rr.map((r,i)=>[...(i===0?base:[month,s.partner,'','','']),r.date,v(r.amount*(s.expected<0?-1:1)),r.note]):[base];})];
  }
- return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note])];
+ return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,trades,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);
