@@ -52,7 +52,7 @@ function cashView(){
 function holdingCard(e){
  const priced=e.price!==null,gain=priced?e.value-e.cost:null;
  const field=(label,value,cls='')=>'<div><dt>'+label+'</dt><dd class="'+cls+'">'+value+'</dd></div>';
- return '<article class="holding"><div class="between"><h3>'+H(e.name||e.code)+(e.name?' <small>'+H(e.code)+'</small>':'')+'</h3><button type="button" class="plain" data-quote="'+H(e.code)+'" aria-label="'+H(e.name||e.code)+'：更新市價">更新市價</button></div>'+
+ return '<article class="holding"><div class="between"><h3>'+H(e.name||e.code)+(e.name?' <small>'+H(e.code)+'</small>':'')+'</h3><button type="button" class="plain" data-quote="'+H(e.code)+'" aria-label="'+H(e.name||e.code)+'：買賣／市價">買賣／市價</button></div>'+
  '<p class="hint">'+num(e.shares)+' 股 · 平均成本 '+val(e.cost/e.shares)+'／股</p>'+
  '<p class="hint">'+(priced?'市價 '+val(e.price)+'／股 · '+H(e.quoteDate):'尚未填入市價')+'</p>'+
  '<dl class="holding-metrics">'+field('總成本',val(e.cost))+field('目前市值',priced?val(e.value):'未估值')+field('未實現損益',priced?(gain>0?'+':'')+val(gain):'—',priced?css(gain,true):'')+'</dl></article>';
@@ -161,8 +161,13 @@ const sel=(title,id,list,value)=>'<label>'+title+'<select id="'+id+'">'+list.map
 const cashOpts=(k,t)=>C.kinds[k][t].map(n=>[n,n]);
 const tripOpts=Object.entries(C.currencies).map(([code,label])=>[code,label+' '+code]);
 const dollars='inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"';
+const entryType=()=>$('type')?.value??$('fields').querySelector('[name="trade-choice"]:checked')?.value;
+function tradePicker(options,current){
+ return '<fieldset class="trade-picker"><legend>選擇操作</legend><div class="trade-options">'+options.map(([value,label])=>'<label><input type="radio" name="trade-choice" value="'+value+'"'+(current===value?' checked':'')+'><span>'+label+'</span></label>').join('')+'</div></fieldset>';
+}
 function openForm(type,id=null,code='',date=null,category=null){
- const newTrade=!id&&type==='trade';if(newTrade)type='buy';
+ const newTrade=!id&&type==='trade',quickMarket=!id&&type==='quote',quick=newTrade||quickMarket;
+ if(newTrade)type='buy';
  const key=type==='put'||type==='take'||(tab==='stocks'&&stockBook==='jointStocks'&&db.funding.some(e=>e.id===id))?'funding':tab==='stocks'?stockBook:tab;
  const old=id?db[key].find(e=>e.id===id):null;if(id&&!old)return;
  type=old?.type??type; const same=code?db[key].filter(e=>e.code===code&&e.name).sort((a,b)=>C.cmp(b,a))[0]:null;
@@ -174,12 +179,13 @@ function openForm(type,id=null,code='',date=null,category=null){
    '<datalist id="partners">'+names.map(name=>'<option value="'+H(name)+'"></option>').join('')+'</datalist>'+
    inp('本金金額（新台幣）','amount','text',moneyInput(old?.amount),dollars+' required')+'<p class="hint">只記投入或退回的本金，不要把股息或分潤當本金填入。同一人請使用同一個暱稱。</p>';
  }else if(tab==='stocks'){
-  fields+=sel(newTrade?'買賣方向':'記錄類型','type',newTrade?Object.entries(C.trades).filter(([k])=>k==='buy'||k==='sell'):Object.entries(C.trades),type);
+  fields+=quick?tradePicker([['buy','買進'],['sell','賣出'],...(quickMarket?[['quote','更新市價']]:[])],type):sel('記錄類型','type',Object.entries(C.trades),type);
   fields+='<div class="twocol">'+inp('台股代號','code','text',old?.code??code,'placeholder="例如 0050" autocomplete="off" maxlength="12" required')+inp('中文名稱（選填）','stockname','text',old?.name??same?.name??'','placeholder="例如 元大台灣50" maxlength="40"')+'</div>';
   fields+='<div id="tradeQty">'+inp('股數（不是張數）','qty','number',old?.qty??'','min="1" step="1"')+'</div>';
   fields+='<div id="tradePrice">'+inp('每股價格','price','text',moneyInput(old?.price),dollars)+'</div>';
   fields+='<div id="tradeFee">'+inp('費用與交易稅合計','fee','text',moneyInput(old?.fee??0),dollars)+'</div>';
   fields+='<div id="tradeDiv">'+inp('實際入帳股息總額','amount','text',moneyInput(old?.type==='div'?old.amount:undefined),dollars)+'</div>';
+  if(quick)fields+='<p class="hint" id="trade-mode-hint" aria-live="polite"></p>';
   fields+='<div id="tradeOpen">'+inp('期初持股總成本','open-total','text',moneyInput(old?.type==='open'?old.amount:undefined),dollars)+'</div>';
  }else{
   fields+=sel('類型','type',[['in',tab==='stall'?'營業收入':'收入'],['out',tab==='stall'?'營業支出':'支出']],type)+sel('分類','cat',cashOpts(tab,type),old?.cat??category)+'<div id="base-cash">'+inp('金額（新台幣）','amount','text',moneyInput(old?.travel?undefined:old?.amount),dollars+' required')+'</div>';
@@ -193,17 +199,19 @@ function openForm(type,id=null,code='',date=null,category=null){
   }
  }
  fields+=inp('備註（選填）','entrynote','text',old?.note??'','maxlength="240"');
- $('edit-title').textContent=id?'編輯紀錄':category==='國外旅遊'?'國外旅遊支出':key==='funding'?'新增本金紀錄':tab==='stocks'?(newTrade?'記買賣':C.trades[type]):type==='in'?'新增收入':'新增支出';
+ $('edit-title').textContent=id?'編輯紀錄':category==='國外旅遊'?'國外旅遊支出':key==='funding'?'新增本金紀錄':tab==='stocks'?(newTrade?'記買賣':quickMarket?'買賣／市價':C.trades[type]):type==='in'?'新增收入':'新增支出';
  $('fields').innerHTML=fields;$('form-error').textContent='';$('remove').classList.toggle('hide',!id);
  if(tab==='stocks'&&key!=='funding')tradeFields();
  if(key==='personal')travelFields();
  $('edit').showModal();
 }
 function tradeFields(){
- const type=$('type').value,trade=['buy','sell'].includes(type);
+ const type=entryType(),trade=['buy','sell'].includes(type);
  for(const [n,on] of [['Qty',trade||type==='open'],['Price',trade||type==='quote'],['Fee',trade],['Div',type==='div'],['Open',type==='open']]){
   const g=$('trade'+n);g.classList.toggle('hide',!on);g.querySelector('input').disabled=!on;
  }
+ const hint=$('trade-mode-hint');
+ if(hint)hint.textContent=type==='quote'?'填最新每股市價，只更新估值，不會改股數。':'填實際成交的股數、每股成交價和費稅。';
 }
 const inTravel=()=>$('type')?.value==='out'&&$('cat')?.value==='國外旅遊';
 function getFx(){
@@ -224,6 +232,10 @@ function travelFields(){
 }
 $('fields').addEventListener('input',e=>{if(e.target.id.startsWith('fx-'))travelFields()});
 $('fields').addEventListener('change',e=>{
+ if(e.target.name==='trade-choice'){
+  if((edit.type==='quote')!==(e.target.value==='quote'))$('price').value='';
+  edit.type=e.target.value;$('form-error').textContent='';tradeFields();return;
+ }
  if(e.target.id==='type'){
   if(['stocks','jointStocks'].includes(edit.key))tradeFields();
   else if(['personal','stall'].includes(edit.key))$('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('');
@@ -268,7 +280,7 @@ function saveSpecial(){
 }
 $('entry').addEventListener('submit',e=>{
  e.preventDefault();if(['closingForm','payments'].includes(edit.key)){try{saveSpecial()}catch(err){$('form-error').textContent=err.message}return;}
- const old=db[edit.key].find(r=>r.id===edit.id), type=$('type').value;
+ const old=db[edit.key].find(r=>r.id===edit.id), type=entryType();
  const seq=old?.seq??nextSeq();
  const r={id:old?.id??idFor(seq),seq,date:$('date').value,note:$('entrynote').value.trim(),type};
  try{
