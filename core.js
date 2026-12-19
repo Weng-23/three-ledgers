@@ -1,5 +1,6 @@
 'use strict';
 (function(root){
+const stallShifts=Object.freeze({early:'早班',late:'晚班'});
 const secondarySalary='第二人薪資';
 const secondaryName=db=>db.secondaryIncomeName||'第二人';
 const cashCategory=(db,cat)=>cat===secondarySalary?secondaryName(db)+'薪資':cat;
@@ -97,6 +98,10 @@ function cleanRecord(r,key){
  if(key==='personal'||key==='stall'){
   req(Object.hasOwn(kinds[key],r.type)&&kinds[key][r.type].includes(r.cat)&&int(r.amount,1),'帳目類別或金額不正確。');
   const clean={...v,type:r.type,cat:r.cat,amount:r.amount};
+  if(Object.hasOwn(r,'shift')){
+   req(key==='stall'&&r.type==='in'&&Object.hasOwn(stallShifts,r.shift),'只能為攤販營業收入選擇早班或晚班。');
+   clean.shift=r.shift;
+  }
   if(Object.hasOwn(r,'travel')){
    req(key==='personal'&&r.type==='out'&&r.cat==='國外旅遊','旅遊支出只能放在個人帳。');
    const t=r.travel,a=convertFx(t);req(a.amount===r.amount,'旅遊金額和台幣入帳不符。');
@@ -183,9 +188,9 @@ function billImport(raw){
 }
 function cash(xs,month){
  const rows=xs.filter(x=>x.date.slice(0,month.length)===month).sort((a,b)=>cmp(b,a));
- let income=0,secondaryIncome=0,out=0;const categories=new Map(),days=new Set();
- for(const x of rows){if(x.type==='in'){income+=x.amount;if(x.cat===secondarySalary)secondaryIncome+=x.amount;if(x.cat==='銷售')days.add(x.date);}else{out+=x.amount;categories.set(x.cat,(categories.get(x.cat)||0)+x.amount)}}
- return {income,secondaryIncome,out,net:income-out,rows,days:days.size,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
+ let income=0,secondaryIncome=0,out=0;const shiftIncome={early:0,late:0,unassigned:0};const categories=new Map(),days=new Set();
+ for(const x of rows){if(x.type==='in'){income+=x.amount;shiftIncome[Object.hasOwn(stallShifts,x.shift)?x.shift:'unassigned']+=x.amount;if(x.cat===secondarySalary)secondaryIncome+=x.amount;if(x.cat==='銷售')days.add(x.date);}else{out+=x.amount;categories.set(x.cat,(categories.get(x.cat)||0)+x.amount)}}
+ return {income,secondaryIncome,shiftIncome,out,net:income-out,rows,days:days.size,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
 }
 function annual(db,year){
  req(typeof year==='string'&&/^[0-9]{4}$/.test(year),'請選擇有效的年度。');
@@ -313,7 +318,7 @@ function csvRows(db,key,month){
   return [['日期','類型','分類','金額（新台幣）','備註','旅遊名稱','原幣','原幣金額','輸入匯率（台幣／1 原幣）','實扣台幣'],
     ...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',cashCategory(db,r.cat),v(r.amount),r.note,r.travel?.trip??'',r.travel?.currency??'',v(r.travel?.foreign),r.travel?.rate??'',v(r.travel?.actual??undefined)])];
  if(key==='stall')
-  return [['日期','類型','分類','金額（新台幣）','備註'],...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note])];
+  return [['日期','類型','分類','金額（新台幣）','備註','營收班別'],...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note,r.type==='in'?(stallShifts[r.shift]??'未分班'):''])];
  if(key==='funding')return [['日期','合資人','本金異動','金額（新台幣）','備註'],...sorted(db.funding).map(r=>[r.date,r.partner,fundingTypes[r.type],v(r.amount),r.note])];
  if(key==='payments'){
   const j=settlement(db,month);
@@ -322,6 +327,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,annual,billsFor,billImport,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,annual,billsFor,billImport,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);

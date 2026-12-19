@@ -66,9 +66,11 @@ function billsPanel(month){
 function billMonth(){return tab==='overview'?months.overview:months.personal;}
 function cashView(){
  const x=C.cash(db[tab],months[monthKey()]), business=tab==='stall';
- const rows=x.rows.map(e=>row(H(C.cashCategory(db,e.cat)),H(e.date)+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
+ const rows=x.rows.map(e=>row(H(C.cashCategory(db,e.cat)),H(e.date)+(business&&e.type==='in'?'　'+(C.stallShifts[e.shift]??'未分班'):'')+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
  return monthbar()+top(business?'stall':'',business?'本月營業淨利':'本月結餘',val(x.net),business?'營業收入減營業支出，不含個人花費':'個人收入＋'+H(C.secondaryName(db))+'收入，扣除個人支出，不含攤販與股票')+
- (business?'<div class="stats">'+metric('營業收入',val(x.income))+metric('營業支出',val(x.out))+'</div>':
+ (business?'<div class="stats">'+metric('營業收入',val(x.income))+metric('營業支出',val(x.out))+
+ metric('早班營收',val(x.shiftIncome.early))+metric('晚班營收',val(x.shiftIncome.late))+'</div>'+
+ (x.shiftIncome.unassigned?'<p class="hint">營業收入含未分班 '+val(x.shiftIncome.unassigned)+'。可點舊紀錄補選班別。</p>':''):
  '<div class="stats personal-income-stats">'+metric('個人收入',val(x.income-x.secondaryIncome))+metric(H(C.secondaryName(db))+'收入',val(x.secondaryIncome))+metric('個人支出',val(x.out))+'</div>'+
  '<div class="income-name-settings"><button type="button" class="plain" data-income-name>設定收入名稱</button></div>')+
  '<div class="between">'+action(business?'＋ 記營收':'＋ 記收入','in')+action(business?'＋ 記成本':'＋ 記支出','out')+'</div>'+(business?'':billsPanel(months.personal)+travelPanel(x.rows))+
@@ -314,7 +316,7 @@ function openForm(type,id=null,code='',date=null,category=null){
  const key=type==='put'||type==='take'||(tab==='stocks'&&stockBook==='jointStocks'&&db.funding.some(e=>e.id===id))?'funding':tab==='stocks'?stockBook:tab;
  const old=id?db[key].find(e=>e.id===id):null;if(id&&!old)return;
  type=old?.type??type; const same=code?db[key].filter(e=>e.code===code&&e.name).sort((a,b)=>C.cmp(b,a))[0]:null;
- edit={key,id,type,legacySell:old?.type==='sell'&&old.tax===undefined};
+ edit={key,id,type,allowUnassigned:key==='stall'&&old?.type==='in'&&!old.shift,legacySell:old?.type==='sell'&&old.tax===undefined};
  let fields=inp('日期','date','date',old?.date??date??(months[monthKey()]===today().slice(0,7)?today():months[monthKey()]+'-01'),'required');
  if(key==='funding'){
   const names=[...new Set(db.funding.map(x=>x.partner))];
@@ -341,6 +343,9 @@ function openForm(type,id=null,code='',date=null,category=null){
   fields+='<div id="tradeOpen">'+inp('期初持股總成本','open-total','text',moneyInput(old?.type==='open'?old.amount:undefined),dollars)+'</div>';
  }else{
   fields+=sel('類型','type',[['in',tab==='stall'?'營業收入':'收入'],['out',tab==='stall'?'營業支出':'支出']],type)+sel('分類','cat',cashOpts(tab,type),old?.cat??category)+'<div id="base-cash">'+inp('金額（新台幣）','amount','text',moneyInput(old?.travel?undefined:old?.amount),dollars+' required')+'</div>';
+  if(key==='stall'){
+   fields+='<div id="stall-shift-wrap">'+sel('營收班別','stall-shift',[['',edit.allowUnassigned?'未分班（舊紀錄）':'請選擇班別'],...Object.entries(C.stallShifts)],old?.shift??'')+'</div>';
+  }
   if(key==='personal'){
    const t=old?.travel;
    fields+='<div id="fx-fields" class="hide">'+inp('旅遊名稱（選填）','fx-trip','text',t?.trip??'','placeholder="例如：韓國旅行" maxlength="36"')+
@@ -355,7 +360,13 @@ function openForm(type,id=null,code='',date=null,category=null){
  $('fields').innerHTML=fields;$('form-error').textContent='';$('remove').classList.toggle('hide',!id);
  if(tab==='stocks'&&key!=='funding')tradeFields();
  if(key==='personal')travelFields();
+ if(key==='stall')stallShiftFields();
  $('edit').showModal();
+}
+function stallShiftFields(){
+ const select=$('stall-shift'),wrap=$('stall-shift-wrap');if(!select||!wrap)return;
+ const on=entryType()==='in';
+ wrap.classList.toggle('hide',!on);select.disabled=!on;select.required=on&&!edit.allowUnassigned;
 }
 function tradeFields(){
  const type=entryType(),trade=['buy','sell'].includes(type);
@@ -458,6 +469,7 @@ $('fields').addEventListener('change',e=>{
   else if(['personal','stall'].includes(edit.key))$('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('');
  }
  if(edit.key==='personal'&&['type','cat','fx-currency'].includes(e.target.id))travelFields();
+ if(edit.key==='stall'&&e.target.id==='type')stallShiftFields();
 });
 function confirmAction(question,btn){
  $('confirm-text').textContent=question;$('confirm-go').textContent=btn;
@@ -626,6 +638,11 @@ $('entry').addEventListener('submit',e=>{
    }
   }else{
    r.cat=$('cat').value;
+   if(edit.key==='stall'&&type==='in'){
+    const shift=$('stall-shift').value;
+    if(Object.hasOwn(C.stallShifts,shift))r.shift=shift;
+    else if(!edit.allowUnassigned)throw Error('請選擇早班或晚班。');
+   }
    if(edit.key==='personal'&&inTravel()){r.travel=getFx();r.amount=C.convertFx(r.travel).amount;}
    else r.amount=C.money($('amount').value);
   }
