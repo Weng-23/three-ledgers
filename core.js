@@ -16,6 +16,22 @@ const monthOk=s=>typeof s==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 const int=(n,min=0,max=MAX)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 function money(s){s=String(s).trim();if(!/^\d{1,11}(\.\d{1,2})?$/.test(s))throw Error('請輸入最多兩位小數的金額。');const [n,p='']=s.split('.'); const v=Number(n)*100+Number(p.padEnd(2,'0'));if(!int(v))throw Error('金額超出可輸入範圍。');return v}
 const req=(v,msg)=>{if(!v)throw Error(msg)};
+function moneySum(input){
+ const s=String(input).trim().replace(/[０-９]/g,c=>String(c.charCodeAt(0)-0xff10)).replace(/[＋]/g,'+').replace(/[－−]/g,'-').replace(/[．]/g,'.').replace(/[，]/g,',');
+ req(s.length<=160,'算式太長，請拆成較短的算式。');
+ const term='(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\\.[0-9]{1,2})?';
+ req(new RegExp('^'+term+'(?:\\s*[+-]\\s*'+term+')*$').test(s),'請輸入金額，或用 ＋、－ 連接金額，例如 120＋80－30。');
+ const parts=s.split(/([+-])/);
+ let cents=BigInt(money(parts[0].replace(/,/g,'')));
+ for(let i=1;i<parts.length;i+=2){
+  const n=BigInt(money(parts[i+1].replace(/,/g,'')));
+  cents+=parts[i]==='+'?n:-n;
+ }
+ req(cents>0n,'算出的金額須大於 0。');
+ req(cents<=BigInt(MAX),'金額超出可輸入範圍。');
+ return Number(cents);
+}
+
 // Rates: Securities Transaction Tax Act arts. 2 and 2-2; whole-dollar estimate
 // follows broker guidance (truncate, minimum NT$1 for a taxable sale).
 const taxRates={stock:30,etf:10,day:15}; // basis points
@@ -327,6 +343,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,annual,billsFor,billImport,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,annual,billsFor,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);

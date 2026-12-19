@@ -89,3 +89,7 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .personal-income-stats .stat:last-child{grid-column:1/-1}
 .income-name-settings{display:flex;justify-content:flex-end;margin:-.18rem 0 .8rem}
 .income-name-settings .plain{font-size:.85rem}
+
+.stall-math-actions{justify-content:flex-start;gap:.42rem;margin-top:.38rem}
+.stall-math-actions button{flex:0 0 44px}
+.stall-math-actions .hint{margin:0;min-width:0;overflow-wrap:anywhere}

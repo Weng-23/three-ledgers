@@ -342,7 +342,9 @@ function openForm(type,id=null,code='',date=null,category=null){
   if(quick)fields+='<p class="hint" id="trade-mode-hint" aria-live="polite"></p>';
   fields+='<div id="tradeOpen">'+inp('期初持股總成本','open-total','text',moneyInput(old?.type==='open'?old.amount:undefined),dollars)+'</div>';
  }else{
-  fields+=sel('類型','type',[['in',tab==='stall'?'營業收入':'收入'],['out',tab==='stall'?'營業支出':'支出']],type)+sel('分類','cat',cashOpts(tab,type),old?.cat??category)+'<div id="base-cash">'+inp('金額（新台幣）','amount','text',moneyInput(old?.travel?undefined:old?.amount),dollars+' required')+'</div>';
+  fields+=sel('類型','type',[['in',tab==='stall'?'營業收入':'收入'],['out',tab==='stall'?'營業支出':'支出']],type)+sel('分類','cat',cashOpts(tab,type),old?.cat??category)+'<div id="base-cash">'+
+  inp('金額（新台幣）','amount','text',moneyInput(old?.travel?undefined:old?.amount),key==='stall'?'inputmode="decimal" autocomplete="off" maxlength="160" placeholder="例如 120＋80－30" aria-describedby="stall-math-result" required':dollars+' required')+
+  (key==='stall'?'<div class="row stall-math-actions"><button type="button" class="plain" data-math-op="+" aria-label="插入加號">＋</button><button type="button" class="plain" data-math-op="-" aria-label="插入減號">－</button><p id="stall-math-result" class="hint" aria-live="polite"></p></div>':'')+'</div>';
   if(key==='stall'){
    fields+='<div id="stall-shift-wrap">'+sel('營收班別','stall-shift',[['',edit.allowUnassigned?'未分班（舊紀錄）':'請選擇班別'],...Object.entries(C.stallShifts)],old?.shift??'')+'</div>';
   }
@@ -360,9 +362,26 @@ function openForm(type,id=null,code='',date=null,category=null){
  $('fields').innerHTML=fields;$('form-error').textContent='';$('remove').classList.toggle('hide',!id);
  if(tab==='stocks'&&key!=='funding')tradeFields();
  if(key==='personal')travelFields();
- if(key==='stall')stallShiftFields();
+ if(key==='stall'){stallShiftFields();stallMathPreview();}
  $('edit').showModal();
 }
+function stallMathPreview(){
+ const out=$('stall-math-result'),field=$('amount');if(!out||!field)return;
+ if(!field.value.trim()){out.textContent='可直接輸入金額或加減算式。';return;}
+ try{out.textContent='將入帳 '+val(C.moneySum(field.value));}
+ catch(err){out.textContent=/[+＋－−-]\s*$/.test(field.value)?'請接著輸入下一個金額。':err.message;}
+}
+$('fields').addEventListener('pointerdown',e=>{
+ if(e.target.closest('[data-math-op]')&&document.activeElement===$('amount'))e.preventDefault();
+});
+$('fields').addEventListener('click',e=>{
+ const b=e.target.closest('[data-math-op]'),field=$('amount');if(!b||!field)return;
+ const op=b.dataset.mathOp;if(op!=='+'&&op!=='-')return;
+ let start=field.selectionStart??field.value.length,end=field.selectionEnd??start;
+ if(start===end&&end===field.value.length&&/[+＋－−-]$/.test(field.value))start--;
+ if(field.value.length-end+start+1>160)return;
+ field.setRangeText(op,start,end,'end');field.focus({preventScroll:true});stallMathPreview();
+});
 function stallShiftFields(){
  const select=$('stall-shift'),wrap=$('stall-shift-wrap');if(!select||!wrap)return;
  const on=entryType()==='in';
@@ -455,6 +474,7 @@ function travelFields(){
 }
 $('fields').addEventListener('input',e=>{
  if(e.target.id.startsWith('fx-'))travelFields();
+ if(e.target.id==='amount'&&edit?.key==='stall')stallMathPreview();
  if(e.target.id==='code'&&$('tax-kind'))$('tax-kind').value=C.knownTaxKind(e.target.value.trim().toUpperCase());
  if(['qty','price','code','fee','tax-actual','date','fee-rate','fee-min'].includes(e.target.id)){previewBrokerFee();previewSaleTax();}
 });
@@ -644,7 +664,7 @@ $('entry').addEventListener('submit',e=>{
     else if(!edit.allowUnassigned)throw Error('請選擇早班或晚班。');
    }
    if(edit.key==='personal'&&inTravel()){r.travel=getFx();r.amount=C.convertFx(r.travel).amount;}
-   else r.amount=C.money($('amount').value);
+   else r.amount=(edit.key==='stall'?C.moneySum:C.money)($('amount').value);
   }
   const rowList=old?db[edit.key].map(x=>x.id===old.id?r:x):[...db[edit.key],r];
   save({...db,[edit.key]:rowList});months[edit.key==='funding'?'jointStocks':edit.key]=r.date.slice(0,7);$('edit').close();render();flash('已儲存在本機');
