@@ -142,22 +142,18 @@ function overviewTabs(){
 }
 function annualView(){
  const years=new Set([today().slice(0,4),overviewYear]);
- for(const key of ['personal','stall','stocks','jointStocks','funding'])for(const row of db[key])years.add(row.date.slice(0,4));
+ for(const key of ['stocks','jointStocks','funding'])for(const row of db[key])years.add(row.date.slice(0,4));
  for(const row of db.closings)years.add(row.month.slice(0,4));
- const y=overviewYear,a=C.annual(db,y),p=a.personal,s=a.stall;
+ const y=overviewYear,a=C.annual(db,y);
  const panel=(title,stats,note='')=>'<section class="panel"><h2>'+title+'</h2><div class="stats">'+stats+'</div>'+(note?'<p class="hint">'+note+'</p>':'')+'</section>';
- const cashKPIs=(x,business)=>metric(business?'營業收入':'收入',val(x.income))+metric(business?'營業支出':'支出',val(x.out))+metric(business?'營業淨利':'結餘',val(x.net),css(x.net));
  const stockKPIs=x=>metric('已實現損益',val(x.realized),css(x.realized,true))+metric('現金股息',val(x.dividend));
  const brief=(label,n,cl)=>'<div><dt>'+label+'</dt><dd class="'+cl+'">'+val(n)+'</dd></div>';
  return '<div class="annual-picker">'+sel('統計年度','overview-year',[...years].sort().reverse().map(v=>[v,v+' 年']),y)+'</div>'+
- top('','各帳各算',H(y)+' 年度','依紀錄日期加總：個人、攤販與兩個股票帳分開看。')+
- panel('個人收支',cashKPIs(p,false)+metric('國外旅費（已含於支出）',val(a.travel)))+
- panel('攤販營運',cashKPIs(s,true)+metric('銷售日',num(s.days)+' 天'))+
+ top('','各帳各算',H(y)+' 年度','依紀錄日期加總，個人股票與合資股票分開看。')+
  panel('個人股票',stockKPIs(a.stocks),'只計當年賣出損益及入帳股息，不含未實現漲跌。')+
  panel('合資股票',stockKPIs(a.jointStocks)+metric('投入本金',val(a.put))+metric('退回本金',val(a.take))+metric('已確認結算',num(a.closed)+' 個月'),'這是整個合資帳的數字；本金不是收入，也不計入損益。')+
  '<section class="panel"><h2>逐月統計</h2><p class="hint">股票欄為已實現損益加現金股息；點月份可回到該月月結。</p><div class="annual-months">'+
  a.months.map((r,i)=>'<article><button class="plain" type="button" data-annual-month="'+r.month+'" aria-label="'+(i+1)+' 月月結">'+(i+1)+' 月</button><dl>'+
- brief('個人結餘',r.personal.net,css(r.personal.net))+brief('攤販淨利',r.stall.net,css(r.stall.net))+
  brief('個人股票',r.stocks.realized+r.stocks.dividend,css(r.stocks.realized+r.stocks.dividend,true))+
  brief('合資股票',r.jointStocks.realized+r.jointStocks.dividend,css(r.jointStocks.realized+r.jointStocks.dividend,true))+'</dl></article>').join('')+'</div></section>';
 }

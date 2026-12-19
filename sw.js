@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='three-ledgers-1.5.0',ENTRY='./index.html?v=150',FILES=[ENTRY,'./style.css?v=150','./core.js?v=150','./app.js?v=150','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
+const CACHE='three-ledgers-1.5.1',ENTRY='./index.html?v=151',FILES=[ENTRY,'./style.css?v=151','./core.js?v=151','./app.js?v=151','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 const absolute=f=>new URL(f,self.registration.scope).href;
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(f=>new Request(absolute(f),{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('three-ledgers-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
