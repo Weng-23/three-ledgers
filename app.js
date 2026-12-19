@@ -194,7 +194,7 @@ function openForm(type,id=null,code='',date=null,category=null){
   const config=savedFeeConfig(key);
   fields+='<div id="tradeFee"><label><span id="fee-label">券商手續費</span><input id="fee" type="text" value="'+H(moneyInput(old?.fee===undefined?undefined:old.fee-(old.tax??0)))+'" '+dollars+'></label>'+
    '<p class="hint" id="broker-fee-result" aria-live="polite"></p><details id="fee-settings"><summary>設定手續費試算</summary><div class="twocol">'+
-   inp('折扣後費率（%）','fee-rate','text',config?.rate??'',dollars+' placeholder="例如 0.1425"')+
+   inp('折扣後費率（%）','fee-rate','text',config?.rate??'','inputmode="decimal" pattern="[0-9]{1,2}([.][0-9]{1,6})?" placeholder="例如 0.1425"')+
    inp('最低手續費（台幣）','fee-min','text',moneyInput(config?.minimum),dollars+' placeholder="無低消填 0"')+
    '</div><button type="button" class="plain" id="save-fee-settings">設為本帳本預設</button><p class="hint" id="fee-settings-note" aria-live="polite">請依券商及整股／零股條件填寫。清空兩欄再按儲存預設，就可取消。</p></details></div>';
   fields+='<div id="tradeTax">'+sel('賣出證交稅類型','tax-kind',[['','請選類型／手動填稅額'],['stock','一般股票 0.3%'],['etf','一般 ETF 0.1%'],['day','符合優惠的現股當沖 0.15%']],C.knownTaxKind(old?.code??code))+
@@ -231,6 +231,7 @@ function tradeFields(){
  if(hint)hint.textContent=type==='quote'?'填最新每股市價，只更新估值，不會改股數。':'填實際成交的股數和價格。';
  const legacy=type==='sell'&&edit.legacySell;
  $('fee-settings').classList.toggle('hide',legacy);
+ $('fee-settings').querySelectorAll('input').forEach(e=>e.disabled=!trade||legacy);
  $('broker-fee-result').classList.toggle('hide',legacy);
  const tax=type==='sell'&&!edit.legacySell;
  $('tradeTax').classList.toggle('hide',!tax);
