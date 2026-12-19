@@ -26,3 +26,9 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .invest-summary .stats{grid-template-columns:1fr}
 .invest-holdings{margin-top:.65rem;border-top:1px solid var(--line)}
 .invest-holdings summary{padding:.65rem .05rem;cursor:pointer;color:var(--accent);font-weight:650}
+
+.trade-actions>button:first-child{grid-column:1/-1}
+.opening-action{font-size:.86rem;margin-top:.55rem}
+.trade-group{margin-top:.68rem;border:1px solid var(--line);border-radius:.65rem;padding:0 .6rem}
+.trade-group h3{font-size:.97rem;margin:0;padding:.49rem 0 .28rem;overflow-wrap:anywhere}
+.trade-group h3 small{font-size:.82rem;color:var(--muted);font-weight:600}

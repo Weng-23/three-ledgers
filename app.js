@@ -57,10 +57,19 @@ function holdingCard(e){
  '<p class="hint">'+(priced?'市價 '+val(e.price)+'／股 · '+H(e.quoteDate):'尚未填入市價')+'</p>'+
  '<dl class="holding-metrics">'+field('總成本',val(e.cost))+field('目前市值',priced?val(e.value):'未估值')+field('未實現損益',priced?(gain>0?'+':'')+val(gain):'—',priced?css(gain,true):'')+'</dl></article>';
 }
-function stockRecords(title,rows,empty,description){
+function stockRecords(title,rows,empty,description,grouped=false){
+ const line=(e,group=false)=>row(group?C.trades[e.type]:H(e.name||e.code),H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),['div','open'].includes(e.type)?val(e.amount):val(e.price)+'／股',e.id);
+ let content='';
+ if(grouped){
+  const byCode=new Map();
+  for(const e of rows){if(!byCode.has(e.code))byCode.set(e.code,[]);byCode.get(e.code).push(e)}
+  content=[...byCode].map(([code,group])=>{
+   const name=group.find(e=>e.name&&e.name!==code)?.name;
+   return '<div class="trade-group"><h3>'+H(name||code)+(name?' <small>'+H(code)+'</small>':'')+'</h3>'+group.map(e=>line(e,true)).join('')+'</div>';
+  }).join('');
+ }else content=rows.map(e=>line(e)).join('');
  return '<section class="panel"><div class="between"><h2>'+title+'</h2><span class="tag">'+rows.length+' 筆</span></div>'+
- (rows.map(e=>row(H(e.name||e.code)+(e.type==='quote'?'':' · '+C.trades[e.type]),H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),['div','open'].includes(e.type)?val(e.amount):val(e.price)+'／股',e.id)).join('')||'<p class="empty">'+empty+'</p>')+
- '<p class="hint">'+description+'</p></section>';
+ (content||'<p class="empty">'+empty+'</p>')+'<p class="hint">'+description+'</p></section>';
 }
 function stocksView(){
  const month=months[stockBook],all=db[stockBook],asOf=today(),p=C.portfolio(all.filter(e=>e.date<=asOf),month),rows=all.filter(e=>e.date.slice(0,7)===month).sort((a,b)=>C.cmp(b,a));
@@ -68,10 +77,10 @@ function stocksView(){
  const total=p.realized+p.unrealized+p.dividend,market=marketValue(p);
  return stockTabs()+monthbar()+(stockBook==='jointStocks'?jointPanel(month):'')+top('stocks',market.label,market.amount,p.missing?p.missing+' 檔未填市價，未列入估值。':'依手動更新的市價估算，不含交割帳戶現金。')+
  '<div class="stats">'+metric('本月已實現損益',val(report.monthRealized),css(report.monthRealized,true))+metric('本月入帳股息',val(report.monthDividend))+metric('累計已實現損益',val(p.realized),css(p.realized,true))+metric('累計入帳股息',val(p.dividend))+metric('未實現損益'+(p.missing?'（部分）':''),p.holdings.length&&p.missing===p.holdings.length?'—':val(p.unrealized),css(p.unrealized,true))+metric(p.missing?'累計損益＋股息（不完整）':'累計損益＋股息',p.missing===p.holdings.length&&p.holdings.length?'—':val(total),css(total,true))+'</div>'+
- '<div class="twocol">'+action('＋ 買進','buy')+action('＋ 賣出','sell')+action('＋ 股息','div')+action('更新市價','quote')+'</div>'+
+ '<div class="twocol trade-actions">'+action('＋ 記買賣','trade')+action('＋ 股息','div')+action('更新市價','quote')+'</div>'+
  '<section class="panel"><div class="between"><h2>目前持股</h2><span class="tag">'+p.holdings.length+' 檔</span></div>'+
- (p.holdings.map(holdingCard).join('')||'<p class="empty">還沒有持股。可以記買進，或到「備份」匯入原有的期初持股。</p>')+'</section>'+
- stockRecords('本月交易紀錄',rows.filter(e=>e.type!=='quote'),'本月尚無交易或股息。','交易以股數記錄，採移動平均成本。買進費用計入成本，賣出費稅從收入扣除。股息填實際入帳總額，不是每股金額。')+
+ (p.holdings.map(holdingCard).join('')||'<p class="empty">還沒有持股。可以記買進，或到「備份」匯入原有的期初持股。</p>')+'<button class="plain opening-action" type="button" data-add="open">記期初持股</button></section>'+
+ stockRecords('本月交易紀錄',rows.filter(e=>e.type!=='quote'),'本月尚無交易或股息。','交易以股數記錄，採移動平均成本。買進費用計入成本，賣出費稅從收入扣除。股息填實際入帳總額，不是每股金額。',true)+
  stockRecords('本月市價更新',rows.filter(e=>e.type==='quote'),'本月尚無市價更新。','手動市價只用來估值，不會改變持股數或成本，也不是即時報價。');
 }
 function stockTabs(){
@@ -153,6 +162,7 @@ const cashOpts=(k,t)=>C.kinds[k][t].map(n=>[n,n]);
 const tripOpts=Object.entries(C.currencies).map(([code,label])=>[code,label+' '+code]);
 const dollars='inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?"';
 function openForm(type,id=null,code='',date=null,category=null){
+ const newTrade=!id&&type==='trade';if(newTrade)type='buy';
  const key=type==='put'||type==='take'||(tab==='stocks'&&stockBook==='jointStocks'&&db.funding.some(e=>e.id===id))?'funding':tab==='stocks'?stockBook:tab;
  const old=id?db[key].find(e=>e.id===id):null;if(id&&!old)return;
  type=old?.type??type; const same=code?db[key].filter(e=>e.code===code&&e.name).sort((a,b)=>C.cmp(b,a))[0]:null;
@@ -164,7 +174,7 @@ function openForm(type,id=null,code='',date=null,category=null){
    '<datalist id="partners">'+names.map(name=>'<option value="'+H(name)+'"></option>').join('')+'</datalist>'+
    inp('本金金額（新台幣）','amount','text',moneyInput(old?.amount),dollars+' required')+'<p class="hint">只記投入或退回的本金，不要把股息或分潤當本金填入。同一人請使用同一個暱稱。</p>';
  }else if(tab==='stocks'){
-  fields+=sel('記錄類型','type',Object.entries(C.trades),type);
+  fields+=sel(newTrade?'買賣方向':'記錄類型','type',newTrade?Object.entries(C.trades).filter(([k])=>k==='buy'||k==='sell'):Object.entries(C.trades),type);
   fields+='<div class="twocol">'+inp('台股代號','code','text',old?.code??code,'placeholder="例如 0050" autocomplete="off" maxlength="12" required')+inp('中文名稱（選填）','stockname','text',old?.name??same?.name??'','placeholder="例如 元大台灣50" maxlength="40"')+'</div>';
   fields+='<div id="tradeQty">'+inp('股數（不是張數）','qty','number',old?.qty??'','min="1" step="1"')+'</div>';
   fields+='<div id="tradePrice">'+inp('每股價格','price','text',moneyInput(old?.price),dollars)+'</div>';
@@ -183,7 +193,7 @@ function openForm(type,id=null,code='',date=null,category=null){
   }
  }
  fields+=inp('備註（選填）','entrynote','text',old?.note??'','maxlength="240"');
- $('edit-title').textContent=id?'編輯紀錄':category==='國外旅遊'?'國外旅遊支出':key==='funding'?'新增本金紀錄':tab==='stocks'?C.trades[type]:type==='in'?'新增收入':'新增支出';
+ $('edit-title').textContent=id?'編輯紀錄':category==='國外旅遊'?'國外旅遊支出':key==='funding'?'新增本金紀錄':tab==='stocks'?(newTrade?'記買賣':C.trades[type]):type==='in'?'新增收入':'新增支出';
  $('fields').innerHTML=fields;$('form-error').textContent='';$('remove').classList.toggle('hide',!id);
  if(tab==='stocks'&&key!=='funding')tradeFields();
  if(key==='personal')travelFields();
