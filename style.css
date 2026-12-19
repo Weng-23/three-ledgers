@@ -58,8 +58,12 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 
 .bill-row{border-top:1px solid var(--line);margin-top:.65rem;padding-top:.65rem}
 .bill-row h3{margin:0;font-size:1rem;overflow-wrap:anywhere}
-.bill-row .between>div{min-width:0}
-.bill-row small{color:var(--muted)}
-.bill-actions{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.45rem}
-.bill-actions button{font-size:.85rem;padding-inline:.65rem}
+.bill-title{display:grid;grid-template-columns:1.15rem minmax(0,1fr);align-items:start;gap:.45rem}
+.bill-status{display:grid;place-items:center;width:1.1rem;height:1.1rem;border-radius:50%;border:1px solid var(--muted);color:var(--accent);line-height:1;font-weight:750;margin-top:.12rem}
+.bill-status.is-done{background:transparent;border-color:transparent;color:#962b23}
+.bill-detail{display:block;margin:.15rem 0 0 1.6rem;color:var(--muted)}
+.bill-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.25rem .32rem;margin-top:.28rem;margin-left:1.6rem}
+.bill-frequency{color:var(--muted);white-space:nowrap;margin-right:.08rem}
+.bill-actions button{flex:0 0 auto;min-height:36px;font-size:.77rem;padding:.28rem .45rem;white-space:nowrap}
 #bill-paste{display:block;width:100%;margin-top:.35rem;border:1px solid var(--line);border-radius:.55rem;padding:.65rem;font:inherit;color:inherit;background:var(--panel);resize:vertical}
+

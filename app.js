@@ -51,9 +51,10 @@ function billsPanel(month){
  return '<section class="panel bills-panel"><div class="between"><h2>個人帳單清單</h2><span class="tag">'+done+'／'+list.length+' 已完成</span></div>'+
  '<p class="hint">已在別處記帳或付款，直接按「標為完成」，不會新增支出。從清單按「記支出」則會新增一筆個人支出並自動完成。</p>'+
  '<div class="twocol"><button class="primary" type="button" data-bill-new>＋ 新增項目</button><button class="plain" type="button" data-bill-import>批次貼上</button></div>'+
- (list.length?list.map(b=>'<article class="bill-row"><div class="between"><div><h3>'+H(b.name)+'</h3><small>'+
- (b.actual!==null?'已記 '+val(b.actual):b.amount===null?'金額未填':'預計 '+val(b.amount))+' · '+(b.track?'只追蹤 · ':'')+(b.repeat?'每月':'單次')+'</small></div><span class="tag">'+(b.complete?'✓ 已完成':'待完成')+'</span></div>'+
- '<div class="bill-actions">'+(b.entry?'<button type="button" class="plain" data-bill-entry="'+H(b.entry)+'">看已記支出</button>':'<button type="button" class="plain" data-bill-toggle="'+H(b.id)+'">'+(b.complete?'取消完成':'標為完成')+'</button>')+
+ (list.length?list.map(b=>'<article class="bill-row"><div class="bill-title"><span class="bill-status'+(b.complete?' is-done':'')+'" role="img" aria-label="'+(b.complete?'已完成':'待完成')+'">'+(b.complete?'✓':'')+'</span><h3>'+H(b.name)+'</h3></div>'+
+ '<small class="bill-detail">'+(b.actual!==null?'已記 '+val(b.actual):b.amount===null?'金額未填':'預計 '+val(b.amount))+(b.track?' · 只追蹤':'')+'</small>'+
+ '<div class="bill-actions"><small class="bill-frequency">'+(b.repeat?'每月':'單次')+'</small>'+
+ (b.entry?'<button type="button" class="plain" data-bill-entry="'+H(b.entry)+'">看已記支出</button>':'<button type="button" class="plain" data-bill-toggle="'+H(b.id)+'">'+(b.complete?'取消完成':'標為完成')+'</button>')+
  (!b.complete&&!b.track?'<button type="button" class="primary" data-bill-pay="'+H(b.id)+'">記支出</button>':'')+
  '<button type="button" class="plain" data-bill-edit="'+H(b.id)+'" aria-label="'+H(b.name)+'：編輯項目">編輯項目</button></div></article>').join(''):'<p class="empty">這個月還沒有帳單項目。</p>')+'</section>';
 }
