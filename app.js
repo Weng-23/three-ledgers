@@ -3,6 +3,12 @@
 const C=BookCore,$=s=>document.getElementById(s),KEY='three-ledgers-ntd-v1',labels={overview:'月結總覽',backup:'備份與匯出',personal:'個人記帳',stall:'攤販記帳',stocks:'股票紀錄'};
 const fmt=new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',minimumFractionDigits:0,maximumFractionDigits:2});
 const val=n=>fmt.format(n/100).replace(/^\$/,'NT$'), num=n=>new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2}).format(n);
+// Round overview amounts for display only; keep exact cents in records and formulas.
+const wholeFmt=new Intl.NumberFormat('zh-TW',{maximumFractionDigits:0});
+const wholeStockVal=cents=>{
+ const n=BigInt(cents),dollars=((n<0n?-n:n)+50n)/100n;
+ return (n<0n&&dollars>0n?'−':'')+'NT$'+wholeFmt.format(dollars);
+};
 const H=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dl=(n,d,t)=>{const url=URL.createObjectURL(new Blob([d],{type:t})),a=document.createElement('a');a.href=url;a.download=n;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),20000)};
@@ -72,12 +78,19 @@ function stockRecords(title,rows,empty,description,grouped=false){
  return '<section class="panel"><div class="between"><h2>'+title+'</h2><span class="tag">'+rows.length+' 筆</span></div>'+
  (content||'<p class="empty">'+empty+'</p>')+'<p class="hint">'+description+'</p></section>';
 }
+function stockValueHero(portfolio,market){
+ const cost=portfolio.holdings.reduce((sum,p)=>sum+BigInt(p.cost),0n);
+ const field=(label,value)=>'<div><p>'+label+'</p><strong>'+value+'</strong></div>';
+ return '<section class="hero stocks stock-value-hero"><div class="stock-value-grid">'+
+  field(market.label,market.amount)+field('目前持股總成本',wholeStockVal(cost))+'</div>'+
+  '<small>'+(portfolio.missing?portfolio.missing+' 檔未填市價，未列入市值；總成本仍包含這些股票。':'市值依手動更新的市價估算，不含交割帳戶現金。總成本含買進手續費。')+' 摘要金額顯示至整元。</small></section>';
+}
 function stocksView(){
  const month=months[stockBook],all=db[stockBook],asOf=today(),p=C.portfolio(all.filter(e=>e.date<=asOf),month),rows=all.filter(e=>e.date.slice(0,7)===month).sort((a,b)=>C.cmp(b,a));
  const report=rows.some(e=>e.date>asOf&&['sell','div'].includes(e.type))?C.portfolio(all.filter(e=>e.date.slice(0,7)<=month),month):p;
- const total=p.realized+p.unrealized+p.dividend,market=marketValue(p);
- return stockTabs()+monthbar()+(stockBook==='jointStocks'?jointPanel(month):'')+top('stocks',market.label,market.amount,p.missing?p.missing+' 檔未填市價，未列入估值。':'依手動更新的市價估算，不含交割帳戶現金。')+
- '<div class="stats">'+metric('本月已實現損益',val(report.monthRealized),css(report.monthRealized,true))+metric('本月入帳股息',val(report.monthDividend))+metric('累計已實現損益',val(p.realized),css(p.realized,true))+metric('累計入帳股息',val(p.dividend))+metric('未實現損益'+(p.missing?'（部分）':''),p.holdings.length&&p.missing===p.holdings.length?'—':val(p.unrealized),css(p.unrealized,true))+metric(p.missing?'累計損益＋股息（不完整）':'累計損益＋股息',p.missing===p.holdings.length&&p.holdings.length?'—':val(total),css(total,true))+'</div>'+
+ const total=p.realized+p.unrealized+p.dividend,market=marketValue(p,wholeStockVal);
+ return stockTabs()+monthbar()+(stockBook==='jointStocks'?jointPanel(month):'')+stockValueHero(p,market)+
+ '<div class="stats">'+metric('本月已實現損益',wholeStockVal(report.monthRealized),css(report.monthRealized,true))+metric('本月入帳股息',wholeStockVal(report.monthDividend))+metric('累計已實現損益',wholeStockVal(p.realized),css(p.realized,true))+metric('累計入帳股息',wholeStockVal(p.dividend))+metric('未實現損益'+(p.missing?'（部分）':''),p.holdings.length&&p.missing===p.holdings.length?'—':wholeStockVal(p.unrealized),css(p.unrealized,true))+metric(p.missing?'累計損益＋股息（不完整）':'累計損益＋股息',p.missing===p.holdings.length&&p.holdings.length?'—':wholeStockVal(total),css(total,true))+'</div>'+
  '<div class="twocol trade-actions">'+action('＋ 記買賣','trade')+action('＋ 股息','div')+action('更新市價','quote')+'</div>'+
  '<section class="panel"><div class="between"><h2>目前持股</h2><span class="tag">'+p.holdings.length+' 檔</span></div>'+
  (p.holdings.map(holdingCard).join('')||'<p class="empty">還沒有持股。可以記買進，或到「備份」匯入原有的期初持股。</p>')+'<button class="plain opening-action" type="button" data-add="open">記期初持股</button></section>'+
@@ -108,9 +121,9 @@ function settlePanel(month,j){
  (pay?'<h2 class="group">實際付款、收款紀錄</h2>'+pay:'<p class="hint">尚未記錄實際分款或補款。</p><button type="button" class="plain full" data-unclose>取消本月結算確認</button>')+
  '<p class="hint">只記帳，不會真的轉帳。實分或補款不會再次算進股息與損益。</p></section>';
 }
-function marketValue(p){
+function marketValue(p,display=val){
  const label='目前持股市值'+(p.missing&&p.missing<p.holdings.length?'（部分）':'');
- const amount=p.holdings.length&&p.missing===p.holdings.length?'未填市價':val(p.assets);
+ const amount=p.holdings.length&&p.missing===p.holdings.length?'未填市價':display(p.assets);
  const missing=p.missing?'<p class="hint">'+p.missing+' 檔未填市價，未列入估值。</p>':'';
  return {label,amount,missing};
 }

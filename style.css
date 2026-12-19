@@ -50,3 +50,8 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .annual-months dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem .7rem;margin:.58rem 0 0}
 .annual-months dt{font-size:.8rem;color:var(--muted)}
 .annual-months dd{font-size:.93rem;font-weight:700;margin:0;overflow-wrap:anywhere}
+
+.stock-value-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
+.stock-value-hero .stock-value-grid strong{display:block;font-size:clamp(1.15rem,5vw,2rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.stock-value-hero .stock-value-grid p{margin-bottom:.3rem}
+.stock-value-hero small{margin-top:.8rem}
