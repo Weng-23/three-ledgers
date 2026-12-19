@@ -24,7 +24,7 @@ function travelPanel(rows){
  (trips.length?'<div class="stats">'+trips.map(([k,v])=>metric(H(k),val(v))).join('')+'</div>':'')+'</section>';
 }
 const metric=(name,v,t='')=>'<div class="stat"><span>'+name+'</span><b class="'+t+'">'+v+'</b></div>';
-let db=C.empty(),tab='overview',stockBook='stocks',months={overview:today().slice(0,7),backup:today().slice(0,7),personal:today().slice(0,7),stall:today().slice(0,7),stocks:today().slice(0,7),jointStocks:today().slice(0,7)},edit=null,offline=false,badStorage=false,recovery=false,tt;
+let db=C.empty(),tab='overview',stockBook='investment',months={investment:today().slice(0,7),overview:today().slice(0,7),backup:today().slice(0,7),personal:today().slice(0,7),stall:today().slice(0,7),stocks:today().slice(0,7),jointStocks:today().slice(0,7)},edit=null,offline=false,badStorage=false,recovery=false,tt;
 try{const raw=localStorage.getItem(KEY);if(raw)try{db=C.validate(JSON.parse(raw))}catch{recovery=true;badStorage=true}}catch{badStorage=true}
 function flash(text){const e=$('notice');e.className='toast';e.textContent=text;clearTimeout(tt);tt=setTimeout(()=>{e.className='';e.textContent=''},3300)}
 function save(candidate,allowRecovery=false){
@@ -75,7 +75,8 @@ function stocksView(){
  stockRecords('本月市價更新',rows.filter(e=>e.type==='quote'),'本月尚無市價更新。','手動市價只用來估值，不會改變持股數或成本，也不是即時報價。');
 }
 function stockTabs(){
- return '<div class="stocktabs" aria-label="選擇股票帳本"><button type="button" class="plain" data-stock="stocks" aria-pressed="'+(stockBook==='stocks')+'">個人持股</button><button type="button" class="plain" data-stock="jointStocks" aria-pressed="'+(stockBook==='jointStocks')+'">合資投資</button></div>';
+ const tabs=[['investment','投資總覽'],['stocks','個人持股'],['jointStocks','合資投資']];
+ return '<div class="stocktabs" aria-label="選擇投資頁面">'+tabs.map(([key,name])=>'<button type="button" class="plain" data-stock="'+key+'" aria-pressed="'+(stockBook===key)+'">'+name+'</button>').join('')+'</div>';
 }
 function jointPanel(month){
  const j=C.jointMonth(db.jointStocks,db.funding,month);
@@ -103,20 +104,33 @@ function marketValue(p){
  const missing=p.missing?'<p class="hint">'+p.missing+' 檔未填市價，未列入估值。</p>':'';
  return {label,amount,missing};
 }
-function overviewMarket(rows,asOf){
- const m=marketValue(C.portfolio(rows.filter(e=>e.date<=asOf)));
- return {card:metric(m.label,m.amount),missing:m.missing};
+function investmentSummary(month,detail){
+ const asOf=today(),keys=['stocks','jointStocks'],[personal,joint]=keys.map(key=>C.portfolio(db[key].filter(e=>e.date<=asOf),month));
+ const [p,j]=keys.map(key=>C.portfolio(db[key].filter(e=>e.date.slice(0,7)<=month),month));
+ const set=C.settlement(db,month),count=personal.holdings.length+joint.holdings.length,missing=personal.missing+joint.missing;
+ const cents=BigInt(personal.assets)+BigInt(joint.assets);
+ const whole=fmt.format(cents/100n).replace(/^\$/,'NT$');
+ const total=whole+(cents%100n?'.'+String(cents%100n).padStart(2,'0').replace(/0$/,''):'');
+ const combined=count&&count===missing?'未填市價':total;
+ const combinedLabel='兩帳持股市值合計'+(missing&&missing<count?'（部分）':'');
+ const book=(key,title,transactions,portfolio,extra='')=>{
+  const m=marketValue(portfolio);
+  const list=detail?'<details class="invest-holdings"><summary>目前持股（'+portfolio.holdings.length+' 檔）</summary>'+
+   (portfolio.holdings.map(e=>'<div class="entry"><div><b>'+H(e.name||e.code)+'</b><small>'+H(e.code)+' · '+num(e.shares)+' 股</small></div><span>'+(e.price===null?'未估值':val(e.value))+'</span></div>').join('')||'<p class="empty">目前沒有持股。</p>')+'</details>':'';
+  return '<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'" aria-label="'+title+'：看明細">看明細</button></div><div class="stats">'+metric('已實現損益',val(transactions.monthRealized),css(transactions.monthRealized,true))+metric('現金股息',val(transactions.monthDividend))+metric(m.label,m.amount)+(key==='jointStocks'&&set?metric('待分配',val(set.dueOut))+metric('待補回',val(set.dueIn)):'')+'</div>'+m.missing+extra+list+'</section>';
+ };
+ return '<section class="panel invest-summary"><div class="between"><h2>投資總覽</h2><span class="tag">'+H(month)+'</span></div><div class="stats">'+metric(combinedLabel,combined)+'</div>'+
+ '<p class="hint">合計包含整個合資帳的股票，不等於你的個人資產，不含現金或出資本金。</p>'+
+ (missing?'<p class="hint">兩帳共有 '+missing+' 筆持股未填市價，未列入估值。</p>':'')+
+ '<p class="hint">市值採最後手動輸入的價格，不隨月份切換。已實現損益、股息與合資結算依所選月份。</p></section>'+
+ book('stocks','個人股票',p,personal)+book('jointStocks','合資股票',j,joint,'<p class="hint">'+(set?'本月已確認結算。':'本月尚未確認結算。')+'</p>');
 }
+function investmentView(){return stockTabs()+monthbar()+investmentSummary(months.investment,true);}
 function overviewView(){
- const month=months.overview,c=C.cash(db.personal,month),s=C.cash(db.stall,month),p=C.portfolio(db.stocks.filter(x=>x.date.slice(0,7)<=month),month),j=C.jointMonth(db.jointStocks,db.funding,month),set=C.settlement(db,month);
- const asOf=today(),market=overviewMarket(db.stocks,asOf),jointMarket=overviewMarket(db.jointStocks,asOf);
- const pnl=x=>metric('已實現損益',val(x.monthRealized),css(x.monthRealized,true))+metric('現金股息',val(x.monthDividend));
+ const month=months.overview,c=C.cash(db.personal,month),s=C.cash(db.stall,month);
  const cashPanel=(key,title,x)=>'<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'">看明細</button></div><div class="stats">'+metric('收入',val(x.income))+metric('支出',val(x.out))+metric(key==='stall'?'營業淨利':'結餘',val(x.net),css(x.net))+(key==='stall'?metric('銷售日',num(x.days)+' 天'):'')+'</div></section>';
  return monthbar()+top('','各帳各算',H(month),'不把股票買進列為生活支出，也不把合資資產算成個人持股。')+
- cashPanel('personal','個人收支',c)+cashPanel('stall','攤販營運',s)+
- '<section class="panel"><div class="between"><h2>個人股票</h2><button class="plain" type="button" data-jump="stocks">看明細</button></div><div class="stats">'+pnl(p)+market.card+'</div>'+market.missing+'</section>'+
- '<section class="panel"><div class="between"><h2>合資股票</h2><button class="plain" type="button" data-jump="jointStocks">看明細</button></div><div class="stats">'+pnl(j)+jointMarket.card+(set?metric('待分配',val(set.dueOut))+metric('待補回',val(set.dueIn)):'')+'</div>'+jointMarket.missing+'<p class="hint">'+(set?'本月已確認結算。':'還沒確認本月結算。')+'</p></section>'+
- '<p class="hint">目前持股市值用各檔最後手動輸入的市價估算，不含現金，不隨月結月份切換。已實現損益、現金股息與結算仍依選定月份。</p>';
+ cashPanel('personal','個人收支',c)+cashPanel('stall','攤販營運',s)+investmentSummary(month,false);
 }
 function backupView(){
  return top('','資料留在本機','備份三本帳','不需綁銀行、券商或匯入舊試算表。')+
@@ -130,7 +144,7 @@ function backupView(){
 }
 function render(){
  $('heading').textContent=labels[tab];
- $('main').innerHTML=tab==='overview'?overviewView():tab==='backup'?backupView():tab==='stocks'?stocksView():cashView();
+ $('main').innerHTML=tab==='overview'?overviewView():tab==='backup'?backupView():tab==='stocks'?(stockBook==='investment'?investmentView():stocksView()):cashView();
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));status();
 }
 const inp=(title,id,type,value,attrs='')=>'<label>'+title+'<input id="'+id+'" type="'+type+'" value="'+H(value??'')+'" '+attrs+'></label>';
@@ -298,14 +312,14 @@ $('main').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.m){const d=new Date(months[monthKey()]+'-01T00:00:00Z');d.setUTCMonth(d.getUTCMonth()+Number(b.dataset.m));if(d.getUTCFullYear()>=1900&&d.getUTCFullYear()<=9998){months[monthKey()]=d.toISOString().slice(0,7);render()}return;}
  if(Object.hasOwn(b.dataset,'now')){months[monthKey()]=today().slice(0,7);render()}
- if(b.dataset.stock){stockBook=b.dataset.stock;render();return;}
+ if(b.dataset.stock){const m=months[monthKey()];stockBook=b.dataset.stock;months[monthKey()]=m;render();return;}
  if(Object.hasOwn(b.dataset,'fund'))openForm('put');
  if(Object.hasOwn(b.dataset,'travel'))openForm('out',null,'',null,'國外旅遊');
  if(b.dataset.add)openForm(b.dataset.add);
  if(b.dataset.edit){if(db.payments.some(x=>x.id===b.dataset.edit))openPayment('',b.dataset.edit);else openForm('',b.dataset.edit);}
  if(b.dataset.jump){
-  const t=b.dataset.jump; if(['stocks','jointStocks'].includes(t)){stockBook=t;tab='stocks';}else tab=t;
-  months[monthKey()]=months.overview;render();window.scrollTo(0,0);return;
+  const t=b.dataset.jump,m=months[monthKey()]; if(['stocks','jointStocks'].includes(t)){stockBook=t;tab='stocks';}else tab=t;
+  months[monthKey()]=m;render();window.scrollTo(0,0);return;
  }
  if(b.dataset.pay)openPayment(b.dataset.pay);
  if(Object.hasOwn(b.dataset,'closemonth'))openClosing();
