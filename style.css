@@ -10,3 +10,13 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 @media(max-width:350px){.shell{padding-inline:.68rem}.primary,.plain{padding-inline:.43rem}.entry span{font-size:.82rem}}
 .stocktabs{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;margin:.4rem 0 .75rem}.stocktabs [aria-pressed=true]{background:#245a43;color:#fff}
 .nav{grid-template-columns:repeat(5,minmax(0,1fr))}
+
+.holding{padding:.8rem 0;border-bottom:1px solid var(--line)}
+.holding:last-child{border-bottom:0;padding-bottom:.1rem}
+.holding h3{margin:0;line-height:1.3;font-size:1.06rem;overflow-wrap:anywhere;min-width:0}
+.holding h3 small{display:block;margin-top:.18rem;color:var(--muted);font-size:.82rem}
+.holding .plain{flex-shrink:0;font-size:.86rem}
+.holding .hint{margin-top:.28rem}
+.holding-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.45rem;margin:.6rem 0 .1rem;padding:.55rem .5rem;border-radius:.56rem;background:#f5f5ee}
+.holding-metrics dt{color:var(--muted);font-size:.78rem}
+.holding-metrics dd{margin:0;font-size:.9rem;font-weight:700;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

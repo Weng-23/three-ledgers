@@ -49,17 +49,30 @@ function cashView(){
  (rows||'<p class="empty">這個月還沒記帳。用上方按鈕記第一筆。</p>')+'</section>'+
  (x.categories.length?'<section class="panel"><h2>支出按類別</h2><div class="stats">'+x.categories.map(([n,v])=>metric(H(n),val(v))).join('')+'</div></section>':'');
 }
+function holdingCard(e){
+ const priced=e.price!==null,gain=priced?e.value-e.cost:null;
+ const field=(label,value,cls='')=>'<div><dt>'+label+'</dt><dd class="'+cls+'">'+value+'</dd></div>';
+ return '<article class="holding"><div class="between"><h3>'+H(e.name||e.code)+(e.name?' <small>'+H(e.code)+'</small>':'')+'</h3><button type="button" class="plain" data-quote="'+H(e.code)+'" aria-label="'+H(e.name||e.code)+'：更新市價">更新市價</button></div>'+
+ '<p class="hint">'+num(e.shares)+' 股 · 平均成本 '+val(e.cost/e.shares)+'／股</p>'+
+ '<p class="hint">'+(priced?'市價 '+val(e.price)+'／股 · '+H(e.quoteDate):'尚未填入市價')+'</p>'+
+ '<dl class="holding-metrics">'+field('總成本',val(e.cost))+field('目前市值',priced?val(e.value):'未估值')+field('未實現損益',priced?(gain>0?'+':'')+val(gain):'—',priced?css(gain,true):'')+'</dl></article>';
+}
+function stockRecords(title,rows,empty,description){
+ return '<section class="panel"><div class="between"><h2>'+title+'</h2><span class="tag">'+rows.length+' 筆</span></div>'+
+ (rows.map(e=>row(H(e.name||e.code)+(e.type==='quote'?'':' · '+C.trades[e.type]),H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),['div','open'].includes(e.type)?val(e.amount):val(e.price)+'／股',e.id)).join('')||'<p class="empty">'+empty+'</p>')+
+ '<p class="hint">'+description+'</p></section>';
+}
 function stocksView(){
- const month=months[stockBook],p=C.portfolio(db[stockBook],month),rows=db[stockBook].filter(e=>e.date.slice(0,7)===month).sort((a,b)=>C.cmp(b,a));
- const total=p.realized+p.unrealized+p.dividend;
- return stockTabs()+monthbar()+(stockBook==='jointStocks'?jointPanel(month):'')+top('stocks','目前持股市值'+(p.missing?'（已填價）':''),p.holdings.length===0?val(0):p.missing===p.holdings.length?'未填市價':val(p.assets),p.missing?p.missing+' 檔未填市價，未列入估值。':'依手動更新的市價估算，不含交割帳戶現金。')+
- '<div class="stats">'+metric('本月已實現損益',val(p.monthRealized),css(p.monthRealized,true))+metric('本月入帳股息',val(p.monthDividend))+metric('累計已實現損益',val(p.realized),css(p.realized,true))+metric('累計入帳股息',val(p.dividend))+metric('未實現損益'+(p.missing?'（部分）':''),p.holdings.length&&p.missing===p.holdings.length?'—':val(p.unrealized),css(p.unrealized,true))+metric(p.missing?'累計損益＋股息（不完整）':'累計損益＋股息',p.missing===p.holdings.length&&p.holdings.length?'—':val(total),css(total,true))+'</div>'+
+ const month=months[stockBook],all=db[stockBook],asOf=today(),p=C.portfolio(all.filter(e=>e.date<=asOf),month),rows=all.filter(e=>e.date.slice(0,7)===month).sort((a,b)=>C.cmp(b,a));
+ const report=rows.some(e=>e.date>asOf&&['sell','div'].includes(e.type))?C.portfolio(all.filter(e=>e.date.slice(0,7)<=month),month):p;
+ const total=p.realized+p.unrealized+p.dividend,market=marketValue(p);
+ return stockTabs()+monthbar()+(stockBook==='jointStocks'?jointPanel(month):'')+top('stocks',market.label,market.amount,p.missing?p.missing+' 檔未填市價，未列入估值。':'依手動更新的市價估算，不含交割帳戶現金。')+
+ '<div class="stats">'+metric('本月已實現損益',val(report.monthRealized),css(report.monthRealized,true))+metric('本月入帳股息',val(report.monthDividend))+metric('累計已實現損益',val(p.realized),css(p.realized,true))+metric('累計入帳股息',val(p.dividend))+metric('未實現損益'+(p.missing?'（部分）':''),p.holdings.length&&p.missing===p.holdings.length?'—':val(p.unrealized),css(p.unrealized,true))+metric(p.missing?'累計損益＋股息（不完整）':'累計損益＋股息',p.missing===p.holdings.length&&p.holdings.length?'—':val(total),css(total,true))+'</div>'+
  '<div class="twocol">'+action('＋ 買進','buy')+action('＋ 賣出','sell')+action('＋ 股息','div')+action('更新市價','quote')+'</div>'+
  '<section class="panel"><div class="between"><h2>目前持股</h2><span class="tag">'+p.holdings.length+' 檔</span></div>'+
- (p.holdings.map(e=>'<button class="entry" type="button" data-quote="'+H(e.code)+'"><div><b>'+H(e.name||e.code)+(e.name?' <small class="muted">'+H(e.code)+'</small>':'')+'</b><small>'+num(e.shares)+' 股 · 平均成本 '+val(e.cost/e.shares)+'</small><small>'+(e.quoteDate?'市價 '+val(e.price)+' · '+H(e.quoteDate):'點選以填入市價')+'</small></div><span>'+(e.price===null?'未估值':val(e.value))+'</span></button>').join('')||'<p class="empty">還沒有持股。可先記買進，或用一筆買進補入期初持股。</p>')+'</section>'+
- '<section class="panel"><div class="between"><h2>本月交易與市價紀錄</h2><span class="tag">'+rows.length+' 筆</span></div>'+
- (rows.map(e=>row(H(e.name||e.code)+' · '+C.trades[e.type],H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),['div','open'].includes(e.type)?val(e.amount):val(e.price)+(e.qty?'／股':''),e.id)).join('')||'<p class="empty">本月尚無交易。</p>')+
- '<p class="hint">交易以股數記錄，採移動平均成本。買進費用計入成本，賣出費稅從收入扣除。股息填實際入帳總額，不是每股金額。股價要手動輸入，不是即時報價。</p></section>';
+ (p.holdings.map(holdingCard).join('')||'<p class="empty">還沒有持股。可以記買進，或到「備份」匯入原有的期初持股。</p>')+'</section>'+
+ stockRecords('本月交易紀錄',rows.filter(e=>e.type!=='quote'),'本月尚無交易或股息。','交易以股數記錄，採移動平均成本。買進費用計入成本，賣出費稅從收入扣除。股息填實際入帳總額，不是每股金額。')+
+ stockRecords('本月市價更新',rows.filter(e=>e.type==='quote'),'本月尚無市價更新。','手動市價只用來估值，不會改變持股數或成本，也不是即時報價。');
 }
 function stockTabs(){
  return '<div class="stocktabs" aria-label="選擇股票帳本"><button type="button" class="plain" data-stock="stocks" aria-pressed="'+(stockBook==='stocks')+'">個人持股</button><button type="button" class="plain" data-stock="jointStocks" aria-pressed="'+(stockBook==='jointStocks')+'">合資投資</button></div>';
@@ -84,14 +97,26 @@ function settlePanel(month,j){
  (pay?'<h2 class="group">實際付款、收款紀錄</h2>'+pay:'<p class="hint">尚未記錄實際分款或補款。</p><button type="button" class="plain full" data-unclose>取消本月結算確認</button>')+
  '<p class="hint">只記帳，不會真的轉帳。實分或補款不會再次算進股息與損益。</p></section>';
 }
+function marketValue(p){
+ const label='目前持股市值'+(p.missing&&p.missing<p.holdings.length?'（部分）':'');
+ const amount=p.holdings.length&&p.missing===p.holdings.length?'未填市價':val(p.assets);
+ const missing=p.missing?'<p class="hint">'+p.missing+' 檔未填市價，未列入估值。</p>':'';
+ return {label,amount,missing};
+}
+function overviewMarket(rows,asOf){
+ const m=marketValue(C.portfolio(rows.filter(e=>e.date<=asOf)));
+ return {card:metric(m.label,m.amount),missing:m.missing};
+}
 function overviewView(){
  const month=months.overview,c=C.cash(db.personal,month),s=C.cash(db.stall,month),p=C.portfolio(db.stocks.filter(x=>x.date.slice(0,7)<=month),month),j=C.jointMonth(db.jointStocks,db.funding,month),set=C.settlement(db,month);
+ const asOf=today(),market=overviewMarket(db.stocks,asOf),jointMarket=overviewMarket(db.jointStocks,asOf);
  const pnl=x=>metric('已實現損益',val(x.monthRealized),css(x.monthRealized,true))+metric('現金股息',val(x.monthDividend));
  const cashPanel=(key,title,x)=>'<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'">看明細</button></div><div class="stats">'+metric('收入',val(x.income))+metric('支出',val(x.out))+metric(key==='stall'?'營業淨利':'結餘',val(x.net),css(x.net))+(key==='stall'?metric('銷售日',num(x.days)+' 天'):'')+'</div></section>';
  return monthbar()+top('','各帳各算',H(month),'不把股票買進列為生活支出，也不把合資資產算成個人持股。')+
  cashPanel('personal','個人收支',c)+cashPanel('stall','攤販營運',s)+
- '<section class="panel"><div class="between"><h2>個人股票</h2><button class="plain" type="button" data-jump="stocks">看明細</button></div><div class="stats">'+pnl(p)+'</div></section>'+
- '<section class="panel"><div class="between"><h2>合資股票</h2><button class="plain" type="button" data-jump="jointStocks">看明細</button></div><div class="stats">'+pnl(j)+(set?metric('待分配',val(set.dueOut))+metric('待補回',val(set.dueIn)):'')+'</div><p class="hint">'+(set?'本月已確認結算。':'還沒確認本月結算。')+'</p></section>';
+ '<section class="panel"><div class="between"><h2>個人股票</h2><button class="plain" type="button" data-jump="stocks">看明細</button></div><div class="stats">'+pnl(p)+market.card+'</div>'+market.missing+'</section>'+
+ '<section class="panel"><div class="between"><h2>合資股票</h2><button class="plain" type="button" data-jump="jointStocks">看明細</button></div><div class="stats">'+pnl(j)+jointMarket.card+(set?metric('待分配',val(set.dueOut))+metric('待補回',val(set.dueIn)):'')+'</div>'+jointMarket.missing+'<p class="hint">'+(set?'本月已確認結算。':'還沒確認本月結算。')+'</p></section>'+
+ '<p class="hint">目前持股市值用各檔最後手動輸入的市價估算，不含現金，不隨月結月份切換。已實現損益、現金股息與結算仍依選定月份。</p>';
 }
 function backupView(){
  return top('','資料留在本機','備份三本帳','不需綁銀行、券商或匯入舊試算表。')+
