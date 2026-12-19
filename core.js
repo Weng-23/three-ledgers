@@ -1,11 +1,12 @@
 'use strict';
 (function(root){
 const kinds={personal:{in:['薪資','獎金','退款','其他收入'],out:['餐飲','交通','日用品','居住','繳費','醫療','休閒','其他支出']},stall:{in:['銷售','其他收入'],out:['食材','包材','員工薪資','水電瓦斯','其他營業支出']}};
-const trades={buy:'買進',sell:'賣出',div:'現金股息',quote:'手動市價'};
+const trades={buy:'買進',open:'期初持股',sell:'賣出',div:'現金股息',quote:'手動市價'};
 const fundingTypes={put:'投入本金',take:'退回本金'};
-const empty=()=>({schema:'three-ledgers/2',personal:[],stall:[],stocks:[],jointStocks:[],funding:[]});
+const empty=()=>({schema:'three-ledgers/3',personal:[],stall:[],stocks:[],jointStocks:[],funding:[],closings:[],payments:[]});
 const dateOk=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const MAX=1000000000000;
+const monthOk=s=>typeof s==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(s);
 const int=(n,min=0,max=MAX)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 function money(s){s=String(s).trim();if(!/^\d{1,11}(\.\d{1,2})?$/.test(s))throw Error('請輸入最多兩位小數的金額。');const [n,p='']=s.split('.'); const v=Number(n)*100+Number(p.padEnd(2,'0'));if(!int(v))throw Error('金額超出可輸入範圍。');return v}
 const req=(v,msg)=>{if(!v)throw Error(msg)};
@@ -17,7 +18,7 @@ function portfolio(xs,month=''){
   let p=map.get(t.code);
   if(!p){p={code:t.code,name:t.name,shares:0,cost:0,realized:0,dividend:0,price:null,quoteDate:null};map.set(t.code,p)}
   if(t.name)p.name=t.name;
-  if(t.type==='buy'){p.shares+=t.qty;p.cost+=t.qty*t.price+t.fee;req(Number.isSafeInteger(p.cost),'持股金額太大。')}
+  if(t.type==='buy'||t.type==='open'){p.shares+=t.qty;p.cost+=t.type==='open'?t.amount:t.qty*t.price+t.fee;req(Number.isSafeInteger(p.cost),'持股金額太大。')}
   if(t.type==='sell'){
    req(p.shares>=t.qty,t.code+' '+t.date+' 的賣出股數超過當天持有股數；請先補入較早的買進。');
    const allocated=Number((BigInt(p.cost)*BigInt(t.qty)+BigInt(Math.floor(p.shares/2)))/BigInt(p.shares));
@@ -46,6 +47,7 @@ function cleanRecord(r,key){
  }
  req(Object.hasOwn(trades,r.type)&&str(r.name,40)&&typeof r.code==='string'&&/^[0-9A-Z]{2,12}$/.test(r.code),'股票代號、名稱或類型不正確。');
  const s={...v,type:r.type,code:r.code,name:r.name};
+ if(r.type==='open'){req(int(r.qty,1,1e7)&&int(r.amount,1),'期初股數或總成本有誤。');return {...s,qty:r.qty,amount:r.amount};}
  if(r.type==='div'){req(int(r.amount,1),'股息金額須大於零。');return {...s,amount:r.amount};}
  req(int(r.price,1,1e8),'每股價格須大於零且在範圍內。');
  if(r.type==='quote')return {...s,price:r.price};
@@ -53,9 +55,9 @@ function cleanRecord(r,key){
  return {...s,price:r.price,qty:r.qty,fee:r.fee};
 }
 function validate(db){
- req(db&&['three-ledgers/1','three-ledgers/2'].includes(db.schema),'不是三本帳的備份。');
+ req(db&&['three-ledgers/1','three-ledgers/2','three-ledgers/3'].includes(db.schema),'不是三本帳的備份。');
  const out=empty(); const ids=new Set(), seqs=new Set();
- for(const k of Object.keys(empty()).filter(k=>k!=='schema')){
+ for(const k of ['personal','stall','stocks','jointStocks','funding']){
   if(db.schema==='three-ledgers/1'&&(k==='jointStocks'||k==='funding'))continue;
   req(Array.isArray(db[k])&&db[k].length<=15000,'備份資料欄位或筆數不正確。');
   out[k]=db[k].map(r=>{const s=cleanRecord(r,k);req(!ids.has(s.id)&&!seqs.has(s.seq),'備份有重複記錄。');ids.add(s.id);seqs.add(s.seq);return s});
@@ -63,6 +65,7 @@ function validate(db){
  portfolio(out.stocks);
  portfolio(out.jointStocks);
  capital(out.funding);
+ if(db.schema==='three-ledgers/3')validateSettlements(db,out,ids,seqs);
  return out;
 }
 function cash(xs,month){
@@ -101,5 +104,89 @@ function jointMonth(stocks,funding,month){
  const cap=capital(funding,month),amount=p.monthRealized+p.monthDividend;
  return {amount,capital:cap.total,members:cap.members,split:splitAmount(amount,cap.members),monthRealized:p.monthRealized,monthDividend:p.monthDividend};
 }
-root.BookCore={kinds,trades,fundingTypes,empty,validate,portfolio,cash,money,dateOk,cmp,capital,splitAmount,jointMonth};
+
+function validateSettlements(db,out,ids,seqs){
+ req(Array.isArray(db.closings)&&db.closings.length<=2000&&Array.isArray(db.payments)&&db.payments.length<=15000,'結算備份格式不正確。');
+ const keys=new Map(),basis=new Map();
+ out.closings=db.closings.map(x=>{
+  req(x&&monthOk(x.month)&&dateOk(x.date)&&x.date.slice(0,7)>x.month&&int(x.total,-MAX)&&!keys.has(x.month)&&Array.isArray(x.members)&&x.members.length>0&&x.members.length<=500,'結算月份、金額或人員不正確。');
+  const found=new Set();
+  const members=x.members.map(r=>{req(r&&str(r.partner,28,1)&&r.partner===r.partner.trim()&&!found.has(r.partner)&&int(r.expected,-MAX),'結算合資人或應分金額不正確。');found.add(r.partner);basis.set(JSON.stringify([x.month,r.partner]),r.expected);return {partner:r.partner,expected:r.expected};});
+  req(members.reduce((n,r)=>n+r.expected,0)===x.total,'各人應分金額加總須等於本月結算總額。');
+  keys.set(x.month,x.total);return {month:x.month,date:x.date,total:x.total,members};
+ });
+ const paid=new Map();
+ out.payments=db.payments.map(x=>{
+  req(x&&str(x.id,80,1)&&!ids.has(x.id)&&int(x.seq,1,1e8)&&!seqs.has(x.seq)&&monthOk(x.month)&&dateOk(x.date)&&x.date.slice(0,7)>=x.month&&str(x.note,240)&&str(x.partner,28,1)&&int(x.amount,1),'實分日期或紀錄格式不正確。');
+  const key=JSON.stringify([x.month,x.partner]),expected=basis.get(key),sum=(paid.get(key)||0)+x.amount;
+  req(expected!==undefined&&sum<=Math.abs(expected),'實分金額超過這位合資人的結算金額。');
+  paid.set(key,sum);ids.add(x.id);seqs.add(x.seq);
+  return {id:x.id,seq:x.seq,month:x.month,date:x.date,partner:x.partner,amount:x.amount,note:x.note};
+ });
+}
+function settlement(db,month){
+ const closing=db.closings.find(x=>x.month===month);
+ if(!closing)return null;
+ const payments=db.payments.filter(x=>x.month===month).sort((a,b)=>cmp(b,a)),paidBy=new Map();
+ for(const x of payments)paidBy.set(x.partner,(paidBy.get(x.partner)||0)+x.amount);
+ const members=closing.members.map(x=>{
+  const direction=x.expected<0?-1:1,paid=paidBy.get(x.partner)||0;
+  return {...x,paid:paid*direction||0,due:x.expected-paid*direction||0};
+ });
+ return {closing,members,payments,dueOut:members.reduce((a,x)=>a+Math.max(0,x.due),0),dueIn:members.reduce((a,x)=>a+Math.max(0,-x.due),0)};
+}
+function parseCsv(src){
+ req(typeof src==='string'&&src.length<=1500000,'CSV 檔案太大。');
+ const s=src.replace(/^﻿/,'');let rows=[],row=[],cell='',quote=false,closed=false;
+ const put=()=>{row.push(cell.trim());cell='';closed=false};
+ const finish=()=>{put();if(row.some(Boolean))rows.push(row);row=[];req(rows.length<=1001,'一次最多匯入 1,000 筆。');};
+ for(let i=0;i<s.length;i++){
+  const c=s[i];
+  if(quote){if(c==='"'&&s[i+1]==='"'){cell+='"';i++;}else if(c==='"'){quote=false;closed=true;}else cell+=c;continue;}
+  if(c===','){put();continue;}
+  if(c==='\r'||c==='\n'){if(c==='\r'&&s[i+1]==='\n')i++;finish();continue;}
+  if(c==='"'&&!cell&&!closed){quote=true;continue;}
+  req(!closed&&c!=='"','CSV 引號格式不正確。');cell+=c;
+ }
+ req(!quote,'CSV 有未閉合的引號。');if(cell||row.length||closed)finish();return rows;
+}
+const openHeader=['股票代號','中文名稱','股數','總成本','期初日期','備註'];
+function parseOpening(src,asOf,existing){
+ const [raw,...rows]=parseCsv(src);req(raw&&rows.length,'CSV 沒有可匯入的持股。');
+ const header=raw.map(x=>x.replace(/\s/g,''));
+ function idx(...names){return header.findIndex(x=>names.includes(x));}
+ const ix={code:idx('股票代號','證券代號','代號'),name:idx('中文名稱','股票名稱','證券名稱','名稱'),qty:idx('股數','持股股數','持有股數'),cost:idx('總成本','持股成本','剩餘成本','投入成本'),date:idx('期初日期','日期'),note:idx('備註')};
+ req([ix.code,ix.qty,ix.cost].every(i=>i>=0),'CSV 必須有股票代號、股數、總成本三欄。');
+ const used=new Set(existing.filter(r=>['buy','sell','open'].includes(r.type)).map(x=>x.code)),seen=new Set();
+ return rows.map((r,i)=>{
+  const ln='CSV 第 '+(i+2)+' 筆資料：', read=k=>r[ix[k]]??'';
+  req(r.length===raw.length,ln+'欄數不符。欄位內若有逗號，請用雙引號包住。');
+  const code=read('code').toUpperCase(),date=read('date')||asOf,name=read('name'),note=read('note');
+  req(/^[0-9A-Z]{4,12}$/.test(code),ln+'股票代號格式錯誤，請保留前導零（例如 0050）。');
+  req(!used.has(code)&&!seen.has(code),ln+'「'+code+'」已在此帳有交易或在 CSV 重複，為避免重複計入，本次不匯入。');seen.add(code);
+  const qty=Number(read('qty').replace(/,/g,''));let amount;
+  try{ amount=money(read('cost').replace(/,/g,'')); }catch{throw Error(ln+'請填正確的總成本。');}
+  req(dateOk(date)&&/^[\d,]+$/.test(read('qty'))&&int(qty,1,1e7)&&int(amount,1)&&str(name,40)&&str(note,240),ln+'請核對日期、股數、成本和欄位長度。');
+  return {date,type:'open',code,name,qty,amount,note};
+ });
+}
+const csv=rows=>'﻿'+rows.map(r=>r.map(v=>{
+  let s=String(v??'');if(typeof v==='string'&&/^(?:[\t\r\n]|\s*[=+\-@])/.test(s))s="'"+s;
+  return '"'+s.replace(/"/g,'""')+'"';
+ }).join(',')).join('\r\n');
+function csvRows(db,key,month){
+ const prev=r=>r.date.slice(0,7)===month, sorted=xs=>xs.filter(prev).sort(cmp);
+ const v=x=>x===undefined?'':x/100;
+ if(key==='personal'||key==='stall')
+  return [['日期','類型','分類','金額（新台幣）','備註'],...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note])];
+ if(key==='funding')return [['日期','合資人','本金異動','金額（新台幣）','備註'],...sorted(db.funding).map(r=>[r.date,r.partner,fundingTypes[r.type],v(r.amount),r.note])];
+ if(key==='payments'){
+  const j=settlement(db,month);
+  return [['結算月份','合資人','月結應分（負數為應補）','已分（負數為已補）','未分（負數為待補）','實際日期','這筆實付或收回','備註'],
+   ...(j?.members??[]).flatMap(s=>{const rr=j.payments.filter(x=>x.partner===s.partner);const base=[month,s.partner,v(s.expected),v(s.paid),v(s.due)];return rr.length?rr.map((r,i)=>[...(i===0?base:[month,s.partner,'','','']),r.date,v(r.amount*(s.expected<0?-1:1)),r.note]):[base];})];
+ }
+ return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note])];
+}
+root.BookCore={kinds,trades,fundingTypes,empty,validate,portfolio,cash,money,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+
 })(typeof module==='object'?module.exports:globalThis);

@@ -1,15 +1,18 @@
 (()=>{
 'use strict';
-const C=BookCore,$=s=>document.getElementById(s),KEY='three-ledgers-ntd-v1',labels={personal:'個人記帳',stall:'攤販記帳',stocks:'股票紀錄',backup:'備份與說明'};
+const C=BookCore,$=s=>document.getElementById(s),KEY='three-ledgers-ntd-v1',labels={overview:'月結總覽',backup:'備份與匯出',personal:'個人記帳',stall:'攤販記帳',stocks:'股票紀錄'};
 const fmt=new Intl.NumberFormat('zh-TW',{style:'currency',currency:'TWD',minimumFractionDigits:0,maximumFractionDigits:2});
 const val=n=>fmt.format(n/100).replace(/^\$/,'NT$'), num=n=>new Intl.NumberFormat('zh-TW',{maximumFractionDigits:2}).format(n);
 const H=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const dl=(n,d,t)=>{const url=URL.createObjectURL(new Blob([d],{type:t})),a=document.createElement('a');a.href=url;a.download=n;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),20000)};
 const moneyInput=(n)=>n===undefined?'':(n/100).toFixed(2).replace(/\.00$/,'');
+const idFor=n=>Date.now().toString(36)+'-'+n.toString(36)+'-'+Math.random().toString(36).slice(2,8);
+const nextSeq=()=>Object.values(db).filter(Array.isArray).flat().reduce((a,r)=>Math.max(a,r.seq??0),0)+1;
+const sheetLabels={personal:'個人收支',stall:'攤販收支',stocks:'個人股票',jointStocks:'合資股票',funding:'合資本金',payments:'合資結算'};
 const css=(x,stock=false)=>x<0?(stock?'good':'bad'):x>0?(stock?'bad':'good'):'';
 const metric=(name,v,t='')=>'<div class="stat"><span>'+name+'</span><b class="'+t+'">'+v+'</b></div>';
-let db=C.empty(),tab='personal',stockBook='stocks',months={personal:today().slice(0,7),stall:today().slice(0,7),stocks:today().slice(0,7),jointStocks:today().slice(0,7)},edit=null,offline=false,badStorage=false,recovery=false,tt;
+let db=C.empty(),tab='overview',stockBook='stocks',months={overview:today().slice(0,7),backup:today().slice(0,7),personal:today().slice(0,7),stall:today().slice(0,7),stocks:today().slice(0,7),jointStocks:today().slice(0,7)},edit=null,offline=false,badStorage=false,recovery=false,tt;
 try{const raw=localStorage.getItem(KEY);if(raw)try{db=C.validate(JSON.parse(raw))}catch{recovery=true;badStorage=true}}catch{badStorage=true}
 function flash(text){const e=$('notice');e.className='toast';e.textContent=text;clearTimeout(tt);tt=setTimeout(()=>{e.className='';e.textContent=''},3300)}
 function save(candidate,allowRecovery=false){
@@ -43,7 +46,7 @@ function stocksView(){
  '<section class="panel"><div class="between"><h2>目前持股</h2><span class="tag">'+p.holdings.length+' 檔</span></div>'+
  (p.holdings.map(e=>'<button class="entry" type="button" data-quote="'+H(e.code)+'"><div><b>'+H(e.name||e.code)+(e.name?' <small class="muted">'+H(e.code)+'</small>':'')+'</b><small>'+num(e.shares)+' 股 · 平均成本 '+val(e.cost/e.shares)+'</small><small>'+(e.quoteDate?'市價 '+val(e.price)+' · '+H(e.quoteDate):'點選以填入市價')+'</small></div><span>'+(e.price===null?'未估值':val(e.value))+'</span></button>').join('')||'<p class="empty">還沒有持股。可先記買進，或用一筆買進補入期初持股。</p>')+'</section>'+
  '<section class="panel"><div class="between"><h2>本月交易與市價紀錄</h2><span class="tag">'+rows.length+' 筆</span></div>'+
- (rows.map(e=>row(H(e.name||e.code)+' · '+C.trades[e.type],H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),e.type==='div'?val(e.amount):val(e.price)+(e.qty?'／股':''),e.id)).join('')||'<p class="empty">本月尚無交易。</p>')+
+ (rows.map(e=>row(H(e.name||e.code)+' · '+C.trades[e.type],H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),['div','open'].includes(e.type)?val(e.amount):val(e.price)+(e.qty?'／股':''),e.id)).join('')||'<p class="empty">本月尚無交易。</p>')+
  '<p class="hint">交易以股數記錄，採移動平均成本。買進費用計入成本，賣出費稅從收入扣除。股息填實際入帳總額，不是每股金額。股價要手動輸入，不是即時報價。</p></section>';
 }
 function stockTabs(){
@@ -55,19 +58,42 @@ function jointPanel(month){
  const members=j.split.map(p=>'<div class="entry"><div><b>'+H(p.partner)+'</b><small>月底淨出資 '+val(p.net)+' · '+num(p.ratio*100)+'%</small></div><span class="'+css(p.allocation,true)+'">'+val(p.allocation)+'</span></div>').join('');
  return '<section class="panel"><div class="between"><h2>合資分潤試算</h2><span class="tag">'+H(month)+'</span></div><div class="stats">'+metric('本月底淨出資',val(j.capital))+metric('本月已實現盈虧＋股息',val(j.amount),css(j.amount,true))+'</div>'+
  (members||'<p class="empty">先新增合資人的投入本金，才會顯示各自分攤。</p>')+
- '<p class="hint">用當月底淨出資比例試算，未賣出漲跌不分。若月中有人增減出資，或另有約定，請依實際協議結算；這裡不會自動付款，也不記錄已分配金額。</p></section>'+
+ '<p class="hint">用當月底淨出資比例試算，未賣出漲跌不分。若月中有人增減出資，請依實際協議調整。實際分配請到下方「月結對帳」。</p></section>'+settlePanel(month,j)+
  '<section class="panel"><div class="between"><h2>出資紀錄</h2><button type="button" class="primary" data-fund>＋ 記本金</button></div>'+
  (f.map(e=>row(H(e.partner)+' · '+C.fundingTypes[e.type],H(e.date)+(e.note?'　'+H(e.note):''),(e.type==='take'?'−':'+')+val(e.amount),e.id)).join('')||'<p class="empty">本月沒有本金異動。</p>')+'</section>';
+}
+function settlePanel(month,j){
+ const st=C.settlement(db,month);const canClose=month<today().slice(0,7);
+ if(!st)return '<section class="panel"><div class="between"><h2>合資月結對帳</h2><span class="tag">尚未結算</span></div><p class="hint">'+(canClose?'確認各人應分或應補的金額後，即可記實際分款或收回。':'月份結束後可確認結算金額並記錄實分，不會影響目前的試算。')+'</p>'+(canClose&&j.split.length?'<button type="button" class="primary full" data-closemonth>確認這個月的結算</button>':'')+'</section>';
+ const lines=st.members.map(p=>'<div class="entry"><div><b>'+H(p.partner)+'</b><small>'+ (p.expected<0?'應補 ':'應分 ')+val(Math.abs(p.expected))+' · '+ (p.expected<0?'已補 ':'已分 ')+val(Math.abs(p.paid))+'</small><small>'+(p.due===0?'已結清':(p.due<0?'待補 ':'待分 ')+val(Math.abs(p.due)))+'</small></div>'+(p.due?'<button type="button" class="plain" data-pay="'+H(p.partner)+'">'+(p.due<0?'記補款':'記實分')+'</button>':'')+'</div>').join('');
+ const pay=st.payments.map(p=>row(H(p.partner)+' · '+(st.members.find(r=>r.partner===p.partner).expected<0?'補款':'實分'),H(p.date)+(p.note?'　'+H(p.note):''),val(p.amount),p.id)).join('');
+ return '<section class="panel"><div class="between"><h2>合資月結對帳</h2><span class="tag">已確認 '+H(st.closing.date)+'</span></div><div class="stats">'+metric('合計待分',val(st.dueOut))+metric('合計待補',val(st.dueIn))+'</div>'+
+ (st.closing.total!==j.amount?'<p class="err">交易已變動，這份結算仍保留原本確認的金額，請核對差額。</p>':'')+lines+
+ (pay?'<h2 class="group">實際付款、收款紀錄</h2>'+pay:'<p class="hint">尚未記錄實際分款或補款。</p><button type="button" class="plain full" data-unclose>取消本月結算確認</button>')+
+ '<p class="hint">只記帳，不會真的轉帳。實分或補款不會再次算進股息與損益。</p></section>';
+}
+function overviewView(){
+ const month=months.overview,c=C.cash(db.personal,month),s=C.cash(db.stall,month),p=C.portfolio(db.stocks.filter(x=>x.date.slice(0,7)<=month),month),j=C.jointMonth(db.jointStocks,db.funding,month),set=C.settlement(db,month);
+ const pnl=x=>metric('已實現損益',val(x.monthRealized),css(x.monthRealized,true))+metric('現金股息',val(x.monthDividend));
+ const cashPanel=(key,title,x)=>'<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'">看明細</button></div><div class="stats">'+metric('收入',val(x.income))+metric('支出',val(x.out))+metric(key==='stall'?'營業淨利':'結餘',val(x.net),css(x.net))+(key==='stall'?metric('銷售日',num(x.days)+' 天'):'')+'</div></section>';
+ return monthbar()+top('','各帳各算',H(month),'不把股票買進列為生活支出，也不把合資資產算成個人持股。')+
+ cashPanel('personal','個人收支',c)+cashPanel('stall','攤販營運',s)+
+ '<section class="panel"><div class="between"><h2>個人股票</h2><button class="plain" type="button" data-jump="stocks">看明細</button></div><div class="stats">'+pnl(p)+'</div></section>'+
+ '<section class="panel"><div class="between"><h2>合資股票</h2><button class="plain" type="button" data-jump="jointStocks">看明細</button></div><div class="stats">'+pnl(j)+(set?metric('待分配',val(set.dueOut))+metric('待補回',val(set.dueIn)):'')+'</div><p class="hint">'+(set?'本月已確認結算。':'還沒確認本月結算。')+'</p></section>';
 }
 function backupView(){
  return top('','資料留在本機','備份三本帳','不需綁銀行、券商或匯入舊試算表。')+
  '<section class="panel"><h2>整本帶走</h2><p class="hint note">JSON 備份包含個人、攤販、個人股票和合資的資料，換手機或重新安裝前請先匯出。不要公開分享備份。</p><button type="button" class="primary full" data-export>匯出備份（JSON）</button><button type="button" class="plain full" data-import>用備份還原</button><input type="file" class="hide" id="file" accept=".json,application/json" aria-label="選擇三本帳備份"></section>'+
+ '<section class="panel"><h2>分帳匯出 CSV</h2><p class="hint">選月份和帳本，可在試算表開啟，不需上傳到雲端。</p>'+monthbar()+sel('匯出帳本','export-key',Object.entries(sheetLabels),'personal')+'<button type="button" class="plain full" data-csv>匯出該月 CSV</button></section>'+
+ '<section class="panel"><h2>匯入期初持股</h2><p class="hint">先下載範本，可在試算表填寫股票代號、實有股數和總成本，存成 UTF-8 CSV。代號欄請用文字格式保留前導零。只匯入期初持股，不會匯入歷史交易或覆蓋舊資料。</p>'+
+ sel('匯入到','opening-key',[['stocks','個人股票'],['jointStocks','合資股票']],'stocks')+inp('未填日期時使用','opening-date','date',today())+
+ '<button type="button" class="plain full" data-template>下載期初持股 CSV 範本</button><button type="button" class="primary full" data-opening>選 CSV 並預覽</button><input class="hide" type="file" id="opening-file" accept=".csv,text/csv" aria-label="選擇期初持股 CSV"></section>'+
  '<section class="panel"><h2>先試幾筆假資料</h2><p class="hint">試用時可用假資料，點一筆紀錄即可編輯或刪除。正式網址若改變，本機資料不會自動搬移，請先匯出再還原。</p><p class="hint">清除瀏覽器資料、移除 App 或更換手機可能遺失紀錄；試用版沒有跨裝置同步。</p></section>'+
  (recovery?'<section class="panel"><h2>偵測到舊資料無法讀取</h2><p>原始資料仍在裝置內，未被覆蓋。</p><button type="button" class="plain full" data-raw>下載原始資料</button></section>':'');
 }
 function render(){
  $('heading').textContent=labels[tab];
- $('main').innerHTML=tab==='backup'?backupView():tab==='stocks'?stocksView():cashView();
+ $('main').innerHTML=tab==='overview'?overviewView():tab==='backup'?backupView():tab==='stocks'?stocksView():cashView();
  document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-current',String(b.dataset.tab===tab)));status();
 }
 const inp=(title,id,type,value,attrs='')=>'<label>'+title+'<input id="'+id+'" type="'+type+'" value="'+H(value??'')+'" '+attrs+'></label>';
@@ -91,7 +117,8 @@ function openForm(type,id=null,code='',date=null){
   fields+='<div id="tradeQty">'+inp('股數（不是張數）','qty','number',old?.qty??'','min="1" step="1"')+'</div>';
   fields+='<div id="tradePrice">'+inp('每股價格','price','text',moneyInput(old?.price),dollars)+'</div>';
   fields+='<div id="tradeFee">'+inp('費用與交易稅合計','fee','text',moneyInput(old?.fee??0),dollars)+'</div>';
-  fields+='<div id="tradeDiv">'+inp('實際入帳股息總額','amount','text',moneyInput(old?.amount),dollars)+'</div>';
+  fields+='<div id="tradeDiv">'+inp('實際入帳股息總額','amount','text',moneyInput(old?.type==='div'?old.amount:undefined),dollars)+'</div>';
+  fields+='<div id="tradeOpen">'+inp('期初持股總成本','open-total','text',moneyInput(old?.type==='open'?old.amount:undefined),dollars)+'</div>';
  }else{
   fields+=sel('類型','type',[['in',tab==='stall'?'營業收入':'收入'],['out',tab==='stall'?'營業支出':'支出']],type)+sel('分類','cat',cashOpts(tab,type),old?.cat)+inp('金額（新台幣）','amount','text',moneyInput(old?.amount),dollars+' required');
  }
@@ -103,24 +130,58 @@ function openForm(type,id=null,code='',date=null){
 }
 function tradeFields(){
  const type=$('type').value,trade=['buy','sell'].includes(type);
- for(const [n,on] of [['Qty',trade],['Price',type!=='div'],['Fee',trade],['Div',type==='div']]){
+ for(const [n,on] of [['Qty',trade||type==='open'],['Price',trade||type==='quote'],['Fee',trade],['Div',type==='div'],['Open',type==='open']]){
   const g=$('trade'+n);g.classList.toggle('hide',!on);g.querySelector('input').disabled=!on;
  }
 }
-$('fields').addEventListener('change',e=>{if(e.target.id!=='type')return;if(['stocks','jointStocks'].includes(edit.key))tradeFields();else if(edit.key!=='funding')$('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('')});
+$('fields').addEventListener('change',e=>{if(e.target.id!=='type')return;if(['stocks','jointStocks'].includes(edit.key))tradeFields();else if(['personal','stall'].includes(edit.key))$('cat').innerHTML=cashOpts(edit.key,e.target.value).map(([v,n])=>'<option value="'+H(v)+'">'+H(n)+'</option>').join('')});
 function confirmAction(question,btn){
  $('confirm-text').textContent=question;$('confirm-go').textContent=btn;
  const d=$('confirm');d.returnValue='';return new Promise(r=>{d.addEventListener('close',()=>r(d.returnValue==='yes'),{once:true});d.showModal()});
 }
+function showEdit(title,fields,rem=false){
+ $('edit-title').textContent=title;$('fields').innerHTML=fields;$('form-error').textContent='';$('remove').classList.toggle('hide',!rem);$('edit').showModal();
+}
+function openClosing(){
+ const month=months.jointStocks,j=C.jointMonth(db.jointStocks,db.funding,month);
+ if(month>=today().slice(0,7)||!j.split.length||C.settlement(db,month))return;
+ edit={key:'closingForm',month,split:j.split,total:j.amount};
+ showEdit('確認 '+month+' 結算','<p class="hint">紅利、獲利用正數；需補回的虧損用負數。可依約定調整各人金額，合計須等於 '+val(j.amount)+'。</p>'+
+ j.split.map((p,i)=>inp(H(p.partner),'cut-'+i,'text',moneyInput(p.allocation),'inputmode="text" required')).join(''));
+}
+function openPayment(partner,id=null){
+ const old=id?db.payments.find(p=>p.id===id):null,month=old?.month??months.jointStocks;
+ const st=C.settlement(db,month);if(!st)return;
+ const p=st.members.find(x=>x.partner===(old?.partner??partner));if(!p||(!p.due&&!old))return;
+ edit={key:'payments',id,month,partner:p.partner};
+ showEdit('記錄'+(p.expected<0?'補款':'實分'),
+ '<p class="hint">'+H(p.partner)+' · '+H(month)+'；這筆最多可記 '+val(Math.abs(p.due)+(old?.amount??0))+'。</p>'+
+ inp('實際日期','date','date',old?.date??today(),'required')+inp('實際金額（請輸入正數）','amount','text',moneyInput(old?.amount),dollars+' required')+
+ inp('備註（選填）','entrynote','text',old?.note??'','maxlength="240"'),!!old);
+}
+function saveSpecial(){
+ if(edit.key==='closingForm'){
+  const members=edit.split.map((p,i)=>{const str=$('cut-'+i).value.trim();return {partner:p.partner,expected:str.startsWith('-')?-C.money(str.slice(1)):C.money(str)}});
+  save({...db,closings:[...db.closings,{month:edit.month,date:today(),total:edit.total,members}]});
+  $('edit').close();render();flash('本月應分金額已確認');return;
+ }
+ const old=db.payments.find(x=>x.id===edit.id),seq=old?.seq??nextSeq(),date=$('date').value;
+ if(date>today())throw Error('實際日期不能是未來日期。');
+ const r={id:old?.id??idFor(seq),seq,month:edit.month,partner:edit.partner,date,amount:C.money($('amount').value),note:$('entrynote').value.trim()};
+ save({...db,payments:old?db.payments.map(x=>x.id===r.id?r:x):[...db.payments,r]});
+ $('edit').close();render();flash('已記錄實際結算');
+}
 $('entry').addEventListener('submit',e=>{
- e.preventDefault();const old=db[edit.key].find(r=>r.id===edit.id), type=$('type').value;
- const seq=old?.seq??Object.values(db).filter(Array.isArray).flat().reduce((a,r)=>Math.max(a,r.seq),0)+1;
- const r={id:old?.id??Date.now().toString(36)+'-'+seq.toString(36)+'-'+Math.random().toString(36).slice(2,8),seq,date:$('date').value,note:$('entrynote').value.trim(),type};
+ e.preventDefault();if(['closingForm','payments'].includes(edit.key)){try{saveSpecial()}catch(err){$('form-error').textContent=err.message}return;}
+ const old=db[edit.key].find(r=>r.id===edit.id), type=$('type').value;
+ const seq=old?.seq??nextSeq();
+ const r={id:old?.id??idFor(seq),seq,date:$('date').value,note:$('entrynote').value.trim(),type};
  try{
   if(edit.key==='funding'){r.partner=$('partner').value.trim();r.amount=C.money($('amount').value);}
   else if(['stocks','jointStocks'].includes(edit.key)){
    r.code=$('code').value.trim().toUpperCase();r.name=$('stockname').value.trim();
    if(type==='div')r.amount=C.money($('amount').value);
+   else if(type==='open'){r.amount=C.money($('open-total').value);r.qty=Number($('qty').value);}
    else {r.price=C.money($('price').value);if(type!=='quote'){r.qty=Number($('qty').value);r.fee=C.money($('fee').value||'0');}}
   }else{r.cat=$('cat').value;r.amount=C.money($('amount').value)}
   const rowList=old?db[edit.key].map(x=>x.id===old.id?r:x):[...db[edit.key],r];
@@ -134,6 +195,23 @@ $('remove').onclick=async()=>{
 };
 $('main').addEventListener('change',async e=>{
  if(e.target.id==='month'){if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){months[monthKey()]=e.target.value;render()}return;}
+ if(e.target.id==='opening-file'){
+  const f=e.target.files?.[0];e.target.value='';if(!f)return;
+  try{
+   if(f.size>1500000)throw Error('CSV 檔案過大。');
+   const key=$('opening-key').value,asOf=$('opening-date').value;
+   if(!['stocks','jointStocks'].includes(key)||!C.dateOk(asOf))throw Error('請先選帳本和期初日期。');
+   const source=await f.text(),parsed=C.parseOpening(source,asOf,db[key]);let seq=nextSeq();
+   if(source.includes('\uFFFD'))throw Error('CSV 請存為 UTF-8 編碼再試。');
+   if(parsed.some(x=>x.date>today()))throw Error('期初日期不能在未來。');
+   const details=parsed.slice(0,5).map(x=>x.code+' '+num(x.qty)+' 股').join('、');
+   if(!await confirmAction('匯入到「'+sheetLabels[key]+'」：共 '+parsed.length+' 筆，總成本 '+val(parsed.reduce((a,x)=>a+x.amount,0))+'。'+details+(parsed.length>5?'等':'')+'。只新增，不覆蓋舊資料。','確認新增'))return;
+   const fresh=C.parseOpening(source,asOf,db[key]);
+   const newRows=fresh.map(x=>({...x,seq,id:idFor(seq++)}));
+   save({...db,[key]:[...db[key],...newRows]});stockBook=key;tab='stocks';months[key]=newRows[0].date.slice(0,7);render();flash('已新增 '+newRows.length+' 筆期初持股');
+  }catch(err){flash('未匯入：'+err.message)}
+  return;
+ }
  if(e.target.id!=='file')return;
  const f=e.target.files?.[0];e.target.value='';if(!f)return;
  try{if(f.size>12000000)throw Error('檔案過大。');const newDb=C.validate(JSON.parse(await f.text()));
@@ -148,7 +226,25 @@ $('main').addEventListener('click',e=>{
  if(b.dataset.stock){stockBook=b.dataset.stock;render();return;}
  if(Object.hasOwn(b.dataset,'fund'))openForm('put');
  if(b.dataset.add)openForm(b.dataset.add);
- if(b.dataset.edit)openForm('',b.dataset.edit);
+ if(b.dataset.edit){if(db.payments.some(x=>x.id===b.dataset.edit))openPayment('',b.dataset.edit);else openForm('',b.dataset.edit);}
+ if(b.dataset.jump){
+  const t=b.dataset.jump; if(['stocks','jointStocks'].includes(t)){stockBook=t;tab='stocks';}else tab=t;
+  months[monthKey()]=months.overview;render();window.scrollTo(0,0);return;
+ }
+ if(b.dataset.pay)openPayment(b.dataset.pay);
+ if(Object.hasOwn(b.dataset,'closemonth'))openClosing();
+ if(Object.hasOwn(b.dataset,'unclose')){
+  const month=months.jointStocks;
+  confirmAction('取消本月結算確認？試算仍會保留，原本確認的應分金額會解除鎖定。','解除確認').then(ok=>{
+   if(!ok)return;try{save({...db,closings:db.closings.filter(x=>x.month!==month)});render();flash('已解除結算確認');}catch(err){flash(err.message)}
+  });
+ }
+ if(Object.hasOwn(b.dataset,'csv')){
+  const key=$('export-key').value,month=months.backup;
+  dl('三本帳_'+sheetLabels[key]+'_'+month+'.csv',C.csv(C.csvRows(db,key,month)),'text/csv;charset=utf-8');
+ }
+ if(Object.hasOwn(b.dataset,'template'))dl('三本帳_期初持股範本.csv',C.csv([C.openHeader]),'text/csv;charset=utf-8');
+ if(Object.hasOwn(b.dataset,'opening'))$('opening-file').click();
  if(b.dataset.quote)openForm('quote',null,b.dataset.quote,today());
  if(Object.hasOwn(b.dataset,'export'))dl('三本帳_備份_'+today()+'.json',JSON.stringify(db,null,2),'application/json');
  if(Object.hasOwn(b.dataset,'import'))$('file').click();
