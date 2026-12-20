@@ -103,3 +103,10 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .stall-day>.entry{padding-inline:.72rem}
 .stall-day>.entry:last-child{border-bottom:0}
 .stall-day>.entry:focus-visible{outline-offset:-3px}
+
+.stall-hero-pair{display:grid;grid-template-columns:1fr 1fr;gap:.55rem;margin-bottom:.85rem}
+.stall-hero-pair .hero{min-width:0;min-height:0;margin:0;padding:.8rem clamp(.55rem,3.1vw,1rem);border:1px solid transparent;overflow-wrap:anywhere}
+.stall-hero-pair strong{font-size:clamp(1.0rem,4.9vw,1.9rem)}
+.stall-hero-pair .stall-daily-hero{background:var(--panel);color:var(--ink);border-color:var(--line)}
+.stall-daily-hero p,.stall-daily-hero small{color:var(--muted)}
+.stall-daily-hero button{margin-top:.55rem;width:100%;padding-inline:.25rem;font-size:.82rem}

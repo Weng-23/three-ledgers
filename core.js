@@ -9,7 +9,7 @@ const trades={buy:'買進',open:'期初持股',sell:'賣出',div:'現金股息',
 const currencies={KRW:'韓元',JPY:'日圓',USD:'美元',EUR:'歐元',HKD:'港幣',THB:'泰銖',SGD:'新加坡幣',CNY:'人民幣',MYR:'馬來西亞令吉',VND:'越南盾',PHP:'菲律賓披索',IDR:'印尼盾',AUD:'澳幣',CAD:'加幣',GBP:'英鎊',NZD:'紐幣',CHF:'瑞士法郎',SEK:'瑞典克朗',MOP:'澳門幣',TWD:'新台幣'};
 const zeroDecimals=new Set(['KRW','JPY','VND']);
 const fundingTypes={put:'投入本金',take:'退回本金'};
-const empty=()=>({schema:'three-ledgers/3',personal:[],stall:[],stocks:[],jointStocks:[],funding:[],closings:[],payments:[],bills:[],billChecks:[]});
+const empty=()=>({schema:'three-ledgers/3',personal:[],stall:[],stallDaily:[],stocks:[],jointStocks:[],funding:[],closings:[],payments:[],bills:[],billChecks:[]});
 const dateOk=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
 const MAX=1000000000000;
 const monthOk=s=>typeof s==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(s);
@@ -107,6 +107,10 @@ function portfolio(xs,month='',monthly=null){
 function cleanRecord(r,key){
  req(r&&str(r.id,80,1)&&dateOk(r.date)&&int(r.seq,1,1e8)&&str(r.note,240),'日期、流水號或備註格式不正確。');
  const v={id:r.id,seq:r.seq,date:r.date,note:r.note};
+ if(key==='stallDaily'){
+  req(str(r.title,60,1)&&r.title===r.title.trim()&&int(r.amount,1),'請填日常支出名稱及大於零的金額。');
+  return {...v,title:r.title,amount:r.amount};
+ }
  if(key==='funding'){
   req(Object.hasOwn(fundingTypes,r.type)&&str(r.partner,28,1)&&r.partner===r.partner.trim()&&int(r.amount,1),'請填合資人及大於零的本金金額。');
   return {...v,type:r.type,partner:r.partner,amount:r.amount};
@@ -146,7 +150,8 @@ function validate(db){
   req(str(db.secondaryIncomeName,12)&&db.secondaryIncomeName===db.secondaryIncomeName.trim()&&!/[\x00-\x1f\x7f]/.test(db.secondaryIncomeName),'第二人名稱格式不正確。');
   if(db.secondaryIncomeName)out.secondaryIncomeName=db.secondaryIncomeName;
  }
- for(const k of ['personal','stall','stocks','jointStocks','funding']){
+ for(const k of ['personal','stall','stallDaily','stocks','jointStocks','funding']){
+  if(k==='stallDaily'&&db[k]===undefined)continue;
   if(db.schema==='three-ledgers/1'&&(k==='jointStocks'||k==='funding'))continue;
   req(Array.isArray(db[k])&&db[k].length<=15000,'備份資料欄位或筆數不正確。');
   out[k]=db[k].map(r=>{const s=cleanRecord(r,k);req(!ids.has(s.id)&&!seqs.has(s.seq),'備份有重複記錄。');ids.add(s.id);seqs.add(s.seq);return s});
@@ -209,6 +214,10 @@ function cash(xs,month){
  return {income,secondaryIncome,shiftIncome,out,net:income-out,rows,days:days.size,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
 }
 // Display grouping only: keep each entry and its original id.
+function stallDailyMonth(xs,month){
+ const rows=xs.filter(r=>r.date.slice(0,7)===month).sort((a,b)=>cmp(b,a));
+ return {rows,total:rows.reduce((n,r)=>n+r.amount,0)};
+}
 function cashDays(rows){
  const byDate=new Map();
  for(const r of rows){
@@ -348,6 +357,7 @@ function csvRows(db,key,month){
     ...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',cashCategory(db,r.cat),v(r.amount),r.note,r.travel?.trip??'',r.travel?.currency??'',v(r.travel?.foreign),r.travel?.rate??'',v(r.travel?.actual??undefined)])];
  if(key==='stall')
   return [['日期','類型','分類','金額（新台幣）','備註','營收班別'],...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note,r.type==='in'?(stallShifts[r.shift]??'未分班'):''])];
+ if(key==='stallDaily')return [['日期','日常支出項目','金額（新台幣）','備註'],...sorted(db[key]).map(r=>[r.date,r.title,v(r.amount),r.note])];
  if(key==='funding')return [['日期','合資人','本金異動','金額（新台幣）','備註'],...sorted(db.funding).map(r=>[r.date,r.partner,fundingTypes[r.type],v(r.amount),r.note])];
  if(key==='payments'){
   const j=settlement(db,month);
@@ -356,6 +366,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,annual,billsFor,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,stallDailyMonth,annual,billsFor,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);
