@@ -93,3 +93,13 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .stall-math-actions{justify-content:flex-start;gap:.42rem;margin-top:.38rem}
 .stall-math-actions button{flex:0 0 44px}
 .stall-math-actions .hint{margin:0;min-width:0;overflow-wrap:anywhere}
+
+.stall-day{margin-top:.72rem;border:1px solid var(--line);border-radius:.7rem;overflow:hidden}
+.stall-day-head{padding:.65rem .72rem;background:#f0f1e9;border-bottom:1px solid var(--line)}
+.stall-day-head h3{margin:0;font-size:1rem;line-height:1.2}
+.stall-day-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.38rem;margin:.5rem 0 0}
+.stall-day-totals dt{font-size:.75rem;color:var(--muted)}
+.stall-day-totals dd{margin:0;font-size:clamp(.76rem,3.3vw,.95rem);font-weight:750;overflow-wrap:anywhere}
+.stall-day>.entry{padding-inline:.72rem}
+.stall-day>.entry:last-child{border-bottom:0}
+.stall-day>.entry:focus-visible{outline-offset:-3px}

@@ -208,6 +208,19 @@ function cash(xs,month){
  for(const x of rows){if(x.type==='in'){income+=x.amount;shiftIncome[Object.hasOwn(stallShifts,x.shift)?x.shift:'unassigned']+=x.amount;if(x.cat===secondarySalary)secondaryIncome+=x.amount;if(x.cat==='銷售')days.add(x.date);}else{out+=x.amount;categories.set(x.cat,(categories.get(x.cat)||0)+x.amount)}}
  return {income,secondaryIncome,shiftIncome,out,net:income-out,rows,days:days.size,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
 }
+// Display grouping only: keep each entry and its original id.
+function cashDays(rows){
+ const byDate=new Map();
+ for(const r of rows){
+  if(!byDate.has(r.date))byDate.set(r.date,{date:r.date,income:0,out:0,net:0,rows:[]});
+  const g=byDate.get(r.date);
+  g.rows.push(r);
+  if(r.type==='in')g.income+=r.amount;
+  else g.out+=r.amount;
+  g.net=g.income-g.out;
+ }
+ return [...byDate.values()].sort((a,b)=>b.date.localeCompare(a.date));
+}
 function annual(db,year){
  req(typeof year==='string'&&/^[0-9]{4}$/.test(year),'請選擇有效的年度。');
  const months=Array.from({length:12},(_,i)=>year+'-'+String(i+1).padStart(2,'0'));
@@ -343,6 +356,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,annual,billsFor,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,annual,billsFor,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);

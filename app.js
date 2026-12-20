@@ -64,9 +64,17 @@ function billsPanel(month){
  (hidden.length?'<details class="bill-hidden"><summary>本月已移除（'+hidden.length+'）</summary>'+hidden.map(b=>'<div class="entry"><b>'+H(b.name)+'</b><button class="plain" type="button" data-bill-restore="'+H(b.id)+'">加回本月</button></div>').join('')+'</details>':'')+'</section>';
 }
 function billMonth(){return tab==='overview'?months.overview:months.personal;}
+function stallDailyRows(rows){
+ const stat=(label,cents,style='')=>'<div><dt>'+label+'</dt><dd class="'+style+'">'+val(cents)+'</dd></div>';
+ return C.cashDays(rows).map(day=>
+  '<section class="stall-day" aria-labelledby="stall-day-'+day.date+'"><header class="stall-day-head"><div class="between"><h3 id="stall-day-'+day.date+'"><time datetime="'+day.date+'">'+day.date+'</time></h3><span class="tag">'+day.rows.length+' 筆</span></div>'+
+  '<dl class="stall-day-totals">'+stat('當日收入',day.income)+stat('當日支出',day.out)+stat('當日淨利',day.net,css(day.net))+'</dl></header>'+
+  day.rows.map(e=>row(H(e.cat),(e.type==='in'?(C.stallShifts[e.shift]??'未分班'):'支出')+(e.note?'　'+H(e.note):''),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('')+'</section>'
+ ).join('');
+}
 function cashView(){
  const x=C.cash(db[tab],months[monthKey()]), business=tab==='stall';
- const rows=x.rows.map(e=>row(H(C.cashCategory(db,e.cat)),H(e.date)+(business&&e.type==='in'?'　'+(C.stallShifts[e.shift]??'未分班'):'')+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
+ const rows=business?stallDailyRows(x.rows):x.rows.map(e=>row(H(C.cashCategory(db,e.cat)),H(e.date)+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
  return monthbar()+top(business?'stall':'',business?'本月營業淨利':'本月結餘',val(x.net),business?'營業收入減營業支出，不含個人花費':'個人收入＋'+H(C.secondaryName(db))+'收入，扣除個人支出，不含攤販與股票')+
  (business?'<div class="stats">'+metric('營業收入',val(x.income))+metric('營業支出',val(x.out))+
  metric('早班營收',val(x.shiftIncome.early))+metric('晚班營收',val(x.shiftIncome.late))+'</div>'+
