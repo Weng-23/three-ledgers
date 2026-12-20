@@ -29,9 +29,15 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 
 .trade-actions>button:first-child{grid-column:1/-1}
 .opening-action{font-size:.86rem;margin-top:.55rem}
-.trade-group{margin-top:.68rem;border:1px solid var(--line);border-radius:.65rem;padding:0 .6rem}
-.trade-group h3{font-size:.97rem;margin:0;padding:.49rem 0 .28rem;overflow-wrap:anywhere}
-.trade-group h3 small{font-size:.82rem;color:var(--muted);font-weight:600}
+.trade-group{margin-top:.22rem;border-bottom:1px solid var(--line)}
+.between + .trade-group{margin-top:.45rem}
+.trade-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);align-items:center;gap:clamp(.2rem,1.2vw,.65rem);width:100%;min-height:44px;text-align:left;padding:.28rem .1rem;background:none;color:var(--ink);font-size:clamp(.7rem,3vw,.9rem);white-space:nowrap;font-variant-numeric:tabular-nums}
+.trade-row + .trade-row{border-top:1px solid #eeeae0}
+.trade-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.trade-row small,.trade-row time{color:var(--muted)}
+.trade-name small{font-size:.9em;font-weight:600}
+.trade-qty,.trade-price{text-align:right}
+@media(max-width:390px){.trade-name small{display:none}}
 
 .trade-picker{min-width:0;border:0;margin:.6rem 0;padding:0}
 .trade-picker legend{font-size:.88rem;font-weight:700;padding:0}

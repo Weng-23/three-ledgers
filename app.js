@@ -100,14 +100,24 @@ function holdingCard(e){
  '<dl class="holding-metrics">'+field('總成本',val(e.cost))+field('目前市值',priced?val(e.value):'未估值')+field('未實現損益',priced?(gain>0?'+':'')+val(gain):'—',priced?css(gain,true):'')+'</dl></article>';
 }
 function stockRecords(title,rows,empty,description,grouped=false){
- const line=(e,group=false)=>row(group?C.trades[e.type]:H(e.name||e.code),H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),['div','open'].includes(e.type)?val(e.amount):val(e.price)+'／股',e.id);
+ const amount=e=>['div','open'].includes(e.type)?val(e.amount):val(e.price)+'／股';
+ const line=e=>row(H(e.name||e.code),H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),amount(e),e.id);
+ const compact=(e,name,code)=>{
+  const qty=e.qty?num(e.qty)+' 股':'';
+  const label=[name,code,C.trades[e.type],e.date,qty,amount(e),e.note].filter(Boolean).join('，');
+  return '<button class="trade-row" type="button" data-edit="'+H(e.id)+'" aria-label="'+H(label)+'" title="'+H(label)+'">'+
+   '<b class="trade-name">'+H(name||code)+(name?' <small>'+H(code)+'</small>':'')+'</b>'+
+   '<span class="trade-kind">'+C.trades[e.type]+'</span><time datetime="'+H(e.date)+'">'+H(e.date.slice(5).replace('-','/'))+'</time>'+
+   (qty?'<span class="trade-qty">'+qty+'</span>':'<span class="trade-qty" aria-hidden="true"></span>')+
+   '<strong class="trade-price">'+amount(e)+'</strong></button>';
+ };
  let content='';
  if(grouped){
   const byCode=new Map();
   for(const e of rows){if(!byCode.has(e.code))byCode.set(e.code,[]);byCode.get(e.code).push(e)}
   content=[...byCode].map(([code,group])=>{
    const name=group.find(e=>e.name&&e.name!==code)?.name;
-   return '<div class="trade-group"><h3>'+H(name||code)+(name?' <small>'+H(code)+'</small>':'')+'</h3>'+group.map(e=>line(e,true)).join('')+'</div>';
+   return '<div class="trade-group" role="group" aria-label="'+H(name?name+' '+code:code)+'">'+group.map(e=>compact(e,name,code)).join('')+'</div>';
   }).join('');
  }else content=rows.map(e=>line(e)).join('');
  return '<section class="panel"><div class="between"><h2>'+title+'</h2><span class="tag">'+rows.length+' 筆</span></div>'+
