@@ -72,11 +72,6 @@ function stallDailyRows(rows){
   day.rows.map(e=>row(H(e.cat),(e.type==='in'?(C.stallShifts[e.shift]??'未分班'):'支出')+(e.note?'　'+H(e.note):''),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('')+'</section>'
  ).join('');
 }
-function stallDailyPanel(x){
- return '<section class="panel"><div class="between"><h2>日常支出紀錄</h2><span class="tag">'+x.rows.length+' 筆</span></div>'+
- '<p class="hint">單獨記帳，不列入營業或個人收支。</p>'+
- (x.rows.map(e=>row(H(e.title),H(e.date)+(e.note?'　'+H(e.note):''),'−'+val(e.amount),e.id,'bad')).join('')||'<p class="empty">這個月還沒有日常支出。</p>')+'</section>';
-}
 function stallHero(net,extra){
  return '<div class="stall-hero-pair">'+top('stall','本月營業淨利',val(net),'營業收入減營業支出')+
  '<section class="hero stall-daily-hero"><p>本月日常支出</p><strong>'+val(extra.total)+'</strong><small>不扣營業淨利</small>'+
@@ -94,7 +89,6 @@ function cashView(){
  '<div class="between">'+action(business?'＋ 記營收':'＋ 記收入','in')+action(business?'＋ 記成本':'＋ 記支出','out')+'</div>'+(business?'':billsPanel(months.personal)+travelPanel(x.rows))+
  '<section class="panel"><div class="between"><h2>'+ (business?'營業紀錄':'收支紀錄') +'</h2><span class="tag">'+(business?x.days+' 個銷售日 · ':'')+x.rows.length+' 筆</span></div>'+
  (rows||'<p class="empty">這個月還沒記帳。用上方按鈕記第一筆。</p>')+'</section>'+
- (business?stallDailyPanel(daily):'')+
  (x.categories.length?'<section class="panel"><h2>支出按類別</h2><div class="stats">'+x.categories.map(([n,v])=>metric(H(n),val(v))).join('')+'</div></section>':'');
 }
 function holdingCard(e){
@@ -387,15 +381,10 @@ function stallMathField(amount){
  return inp('金額（新台幣）','amount','text',moneyInput(amount),'inputmode="decimal" autocomplete="off" maxlength="160" placeholder="例如 120＋80－30" aria-describedby="stall-math-result" required')+
   '<div class="row stall-math-actions"><button type="button" class="plain" data-math-op="+" aria-label="插入加號">＋</button><button type="button" class="plain" data-math-op="-" aria-label="插入減號">－</button><p id="stall-math-result" class="hint" aria-live="polite"></p></div>';
 }
-function openStallDaily(id=null){
- const old=id?db.stallDaily.find(r=>r.id===id):null;
- if(id&&!old)return;
- const date=old?.date??(months.stall===today().slice(0,7)?today():months.stall+'-01');
- edit={key:'stallDaily',id};
- showEdit(old?'編輯日常支出':'新增日常支出',
-  '<p class="hint">只記在攤販日常支出，不列入營業淨利或個人收支。</p>'+
-  inp('日期','date','date',date,'required')+inp('支出項目','stall-daily-title','text',old?.title??'','required maxlength="60"')+
-  stallMathField(old?.amount)+inp('備註（選填）','entrynote','text',old?.note??'','maxlength="240"'),!!old);
+function openStallDaily(){
+ const month=months.stall,asOf=today();
+ edit={key:'stallDaily',date:asOf.startsWith(month)?asOf:month+'-01'};
+ showEdit('記日常支出','<p class="hint">加到 '+H(month)+' 的日常支出，不扣營業淨利。</p>'+stallMathField());
  stallMathPreview();
 }
 function stallMathPreview(){
@@ -673,12 +662,18 @@ $('entry').addEventListener('submit',e=>{
  }
  if(['billForm','billImport','billExpense'].includes(edit.key)){try{saveBills()}catch(err){$('form-error').textContent=err.message}return;}
  if(['closingForm','payments'].includes(edit.key)){try{saveSpecial()}catch(err){$('form-error').textContent=err.message}return;}
+ if(edit.key==='stallDaily'){
+  try{
+   const seq=nextSeq(),r={id:idFor(seq),seq,date:edit.date,title:'日常支出',note:'',amount:C.moneySum($('amount').value)};
+   save({...db,stallDaily:[...db.stallDaily,r]});$('edit').close();render();flash('已記日常支出');
+  }catch(err){$('form-error').textContent=err.message}
+  return;
+ }
  const old=db[edit.key].find(r=>r.id===edit.id), type=entryType();
  const seq=old?.seq??nextSeq();
  const r={id:old?.id??idFor(seq),seq,date:$('date').value,note:$('entrynote').value.trim(),type};
  try{
-  if(edit.key==='stallDaily'){r.title=$('stall-daily-title').value.trim();r.amount=C.moneySum($('amount').value);}
-  else if(edit.key==='funding'){r.partner=$('partner').value.trim();r.amount=C.money($('amount').value);}
+  if(edit.key==='funding'){r.partner=$('partner').value.trim();r.amount=C.money($('amount').value);}
   else if(['stocks','jointStocks'].includes(edit.key)){
    r.code=$('code').value.trim().toUpperCase();r.name=$('stockname').value.trim();
    if(type==='div')r.amount=C.money($('amount').value);
@@ -701,7 +696,7 @@ $('entry').addEventListener('submit',e=>{
    else r.amount=(edit.key==='stall'?C.moneySum:C.money)($('amount').value);
   }
   const rowList=old?db[edit.key].map(x=>x.id===old.id?r:x):[...db[edit.key],r];
-  save({...db,[edit.key]:rowList});months[edit.key==='funding'?'jointStocks':edit.key==='stallDaily'?'stall':edit.key]=r.date.slice(0,7);$('edit').close();render();flash('已儲存在本機');
+  save({...db,[edit.key]:rowList});months[edit.key==='funding'?'jointStocks':edit.key]=r.date.slice(0,7);$('edit').close();render();flash('已儲存在本機');
  }catch(err){$('form-error').textContent=err.message}
 });
 $('cancel').onclick=()=>$('edit').close();
@@ -772,8 +767,7 @@ $('main').addEventListener('click',e=>{
  if(Object.hasOwn(b.dataset,'stallDailyNew')){openStallDaily();return;}
  if(b.dataset.add)openForm(b.dataset.add);
  if(b.dataset.edit){
-  if(tab==='stall'&&db.stallDaily.some(x=>x.id===b.dataset.edit))openStallDaily(b.dataset.edit);
-  else if(db.payments.some(x=>x.id===b.dataset.edit))openPayment('',b.dataset.edit);
+  if(db.payments.some(x=>x.id===b.dataset.edit))openPayment('',b.dataset.edit);
   else openForm('',b.dataset.edit);
  }
  if(b.dataset.jump){
