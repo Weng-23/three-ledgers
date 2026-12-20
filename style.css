@@ -118,3 +118,8 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .stall-hero-pair .stall-daily-hero{background:var(--panel);color:var(--ink);border-color:var(--line)}
 .stall-daily-hero p,.stall-daily-hero small{color:var(--muted)}
 .stall-daily-hero button{margin-top:.55rem;width:100%;padding-inline:.25rem;font-size:.82rem}
+
+.shift-cell{position:relative}
+.shift-memo-dot{position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:currentColor}
+#shift-memo{display:block;width:100%;margin-top:.2rem;padding:.55rem;border:1px solid #abb8ab;border-radius:.55rem;resize:vertical;font:inherit;font-size:16px;color:inherit;background:white}
+#shift-memo:focus-visible{outline:3px solid #936816;outline-offset:2px}

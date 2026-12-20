@@ -8,7 +8,7 @@ const shift=(s,db)=>db.days[s]?.shift||auto(s,db);
 const monthDates=(y,m)=>Array.from({length:new Date(Date.UTC(y,m,0)).getUTCDate()},(_,i)=>iso(new Date(Date.UTC(y,m-1,i+1))));
 const KEY='three-ledgers-shift-calendar-v1', schema='three-ledgers-shift/1';
 const types=['早班','晚班','休假','特休','病假','事假'];
-const empty=()=>({schema,settings:{anchor:'',first:''},days:{},holidays:{},confirmedYears:[]});
+const empty=()=>({schema,settings:{anchor:'',first:''},days:{},memos:{},holidays:{},confirmedYears:[]});
 const dateOk=d=>typeof d==='string'&&/^(19\d\d|[2-9]\d{3})-\d{2}-\d{2}$/.test(d)&&Number.isFinite(+date(d))&&iso(date(d))===d;
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 function parse(x){
@@ -19,6 +19,13 @@ function parse(x){
  for(const [d,r] of Object.entries(x.days)){
   if(!dateOk(d)||!object(r)||!(r.shift===''||types.includes(r.shift)))throw Error('備份有無效的每日班別。');
   if(r.shift)c.days[d]={shift:r.shift};
+ }
+ if(x.schema===schema&&Object.hasOwn(x,'memos')){
+  if(!object(x.memos)||Object.keys(x.memos).length>20000)throw Error('備份的備忘錄格式無效。');
+  for(const [d,m] of Object.entries(x.memos)){
+   if(!dateOk(d)||typeof m!=='string'||m.length>300)throw Error('備份有無效的每日備忘錄。');
+   if(m.trim())c.memos[d]=m.trim();
+  }
  }
  for(const [d,h] of Object.entries(x.holidays)){
   if(!dateOk(d)||typeof h!=='string'||h.length>100)throw Error('備份有無效的自訂假日。');

@@ -255,24 +255,26 @@ function shiftView(){
  const asof=today(),ds=SC.monthDates(+shiftMonth.slice(0,4),+shiftMonth.slice(5)),year=+shiftMonth.slice(0,4),configured=!!shiftDb.settings.anchor;
  const options=SC.types.map(x=>[x,x]),date=shiftEdit;
  const editor=date?'<section class="panel"><h2>'+H(date)+' 班別</h2>'+(SC.holiday(date,shiftDb)?'<p class="hint">'+H(SC.holiday(date,shiftDb))+'</p>':'')+sel('當日班別','shift-override',[['','依輪班規則'],...options],shiftDb.days[date]?.shift||'')+
- '<div class="twocol">'+shiftButton('取消','close-day')+shiftButton('儲存班別','save-day','','primary')+'</div></section>':'';
+ '<label>備忘錄（選填）<textarea id="shift-memo" rows="3" maxlength="300" placeholder="例如：交接事項、要帶的東西">'+H(shiftDb.memos[date]||'')+'</textarea></label>'+
+ '<p class="hint">清空文字再儲存即可移除備忘。備忘不會發出通知。</p>'+
+ '<div class="twocol">'+shiftButton('取消','close-day')+shiftButton('儲存','save-day','','primary')+'</div></section>':'';
  const cal='<div class="shift-grid">'+['日','一','二','三','四','五','六'].map(s=>'<div class="shift-week">'+s+'</div>').join('')+
  '<div aria-hidden="true"></div>'.repeat(SC.date(ds[0]).getUTCDay())+ds.map(d=>{
-   const s=SC.shift(d,shiftDb),h=SC.holiday(d,shiftDb);
+   const s=SC.shift(d,shiftDb),h=SC.holiday(d,shiftDb),memo=!!shiftDb.memos[d];
    const c=s==='早班'?'early':s==='晚班'?'late':s==='未設定'?'unset':'rest';
-   return shiftButton('<b>'+Number(d.slice(-2))+'</b><span>'+s+'</span>','day',' data-shift-day="'+d+'" aria-label="'+H(d+' '+s+(h?' '+h:''))+'"'+(d===asof?' aria-current="date"':''),'shift-cell '+c);
+   return shiftButton('<b>'+Number(d.slice(-2))+'</b><span>'+s+'</span>'+(memo?'<i class="shift-memo-dot" aria-hidden="true"></i>':''),'day',' data-shift-day="'+d+'" aria-label="'+H(d+' '+s+(h?' '+h:'')+(memo?' 有備忘':''))+'"'+(d===asof?' aria-current="date"':''),'shift-cell '+c);
  }).join('')+'</div>';
  const setup=shiftSettings||!configured||shiftError?'<section class="panel"><h2>輪班設定</h2>'+
  inp('起始日期','shift-anchor','date',shiftDb.settings.anchor,'min="1900-01-01" max="9999-12-31"')+
  sel('起始週班別','shift-first',[['','請選擇'],...options.slice(0,2)],shiftDb.settings.first)+
  '<p class="hint">沿用「我的輪班」規則：每週一換班，國定假日和週末預設休假，假期不會打斷換班週期。</p>'+
  shiftButton('儲存班制','save-settings','','primary full')+
- '<h3>移轉或備份班表</h3><p class="hint">先到「我的輪班 → 設定」匯出 JSON，再到這裡匯入。只帶入班制、手動班別與自訂假日，不帶入加班時數、備註或特休餘額，也不影響三本帳的帳務。班表備份請在這裡另外匯出。</p>'+
+ '<h3>移轉或備份班表</h3><p class="hint">先到「我的輪班 → 設定」匯出 JSON，再到這裡匯入。舊「我的輪班」備份只帶入班制、手動班別與自訂假日。從這裡匯出的三本帳班表備份包含每日備忘，與帳務備份分開。</p>'+
  '<div class="twocol">'+shiftButton('匯入班表','import')+shiftButton('匯出班表','export')+'</div>'+
  '<input class="hide" type="file" id="shift-file" accept=".json,application/json" aria-label="選擇班表備份"></section>':'';
  return '<section class="panel shift-panel"><div class="between"><h2>月曆班表</h2>'+shiftButton('班表設定','settings',' aria-expanded="'+(shiftSettings||!configured||shiftError)+'"')+'</div>'+
  '<div class="month">'+shiftButton('‹','prev',' aria-label="上個月"')+'<input id="shift-month" aria-label="顯示班表月份" type="month" min="1900-01" max="9999-12" value="'+shiftMonth+'">'+shiftButton('›','next',' aria-label="下個月"')+shiftButton('本月','now')+'</div>'+
- '<p class="hint">'+(configured?'點日期可查看或改班。':'可先匯入原 App 備份，或在下方設定班制。')+'</p>'+
+ '<p class="hint">'+(configured?'點日期可查看、改班或寫備忘；有圓點表示有備忘。':'可先匯入原 App 備份，或在下方設定班制。')+'</p>'+
  (year!==2027&&!shiftDb.confirmedYears.includes(year)?'<p class="hint">本年度未內建完整假日，班表請以公司公告為準。</p>':'')+
  (shiftError?'<p class="hint" role="alert">無法讀取原班表，請用班表備份還原。</p>':'')+cal+'</section>'+editor+setup;
 }
@@ -281,8 +283,8 @@ async function shiftFile(file){
  shiftImport=true;
  try{
   if(file.size>10000000)throw Error('班表備份檔案過大。');
-  const next=SC.parse(JSON.parse(await file.text())),count=Object.keys(next.days).length;
-  if(tab!=='shift'||!await confirmAction('將匯入輪班設定與 '+count+' 天手動班別，取代目前的班表，不會更動三本帳的帳務。','匯入班表'))return;
+  const next=SC.parse(JSON.parse(await file.text())),count=Object.keys(next.days).length,memos=Object.keys(next.memos).length;
+  if(tab!=='shift'||!await confirmAction('將匯入輪班設定與 '+count+' 天手動班別及 '+memos+' 則備忘，取代目前的班表和備忘，不會更動三本帳的帳務。','匯入班表'))return;
   shiftSave(next,true);shiftEdit='';shiftSettings=false;
   shiftMonth=next.settings.anchor?.slice(0,7)||today().slice(0,7);
   render();flash('已匯入班表');
@@ -311,9 +313,10 @@ function shiftClick(b){
  }
  if(a==='save-day'){
   if(!SC.dateOk(shiftEdit))return;
-  const s=$('shift-override').value,days={...shiftDb.days};
+  const s=$('shift-override').value,days={...shiftDb.days},memos={...shiftDb.memos},memo=$('shift-memo').value.trim();
   if(s)days[shiftEdit]={shift:s};else delete days[shiftEdit];
-  shiftSave({...shiftDb,days});shiftEdit='';flash('已儲存班別');
+  if(memo)memos[shiftEdit]=memo;else delete memos[shiftEdit];
+  shiftSave({...shiftDb,days,memos});shiftEdit='';flash('已儲存');
  }
  render();
  if((a==='close-day'||a==='save-day')&&prevEdit)document.querySelector('[data-shift-day="'+prevEdit+'"]')?.focus();
