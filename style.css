@@ -32,6 +32,8 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .trade-group{margin-top:.22rem;border-bottom:1px solid var(--line)}
 .between + .trade-group{margin-top:.45rem}
 .trade-row{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,auto);align-items:center;gap:clamp(.2rem,1.2vw,.65rem);width:100%;min-height:44px;text-align:left;padding:.28rem .1rem;background:none;color:var(--ink);font-size:clamp(.7rem,3vw,.9rem);white-space:nowrap;font-variant-numeric:tabular-nums}
+.quote-list{margin-top:.45rem;border-bottom:1px solid var(--line)}
+.quote-row{grid-template-columns:minmax(0,1fr) repeat(2,auto)}
 .trade-row + .trade-row{border-top:1px solid #eeeae0}
 .trade-name{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .trade-row small,.trade-row time{color:var(--muted)}

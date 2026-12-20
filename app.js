@@ -101,7 +101,14 @@ function holdingCard(e){
 }
 function stockRecords(title,rows,empty,description,grouped=false){
  const amount=e=>['div','open'].includes(e.type)?val(e.amount):val(e.price)+'／股';
- const line=e=>row(H(e.name||e.code),H(e.date)+(e.qty?'　'+num(e.qty)+' 股':'')+(e.note?'　'+H(e.note):''),amount(e),e.id);
+ const quoteLine=e=>{
+  const name=e.name&&e.name!==e.code?e.name:'';
+  const label=[name,e.code,e.date,amount(e),e.note].filter(Boolean).join('，');
+  return '<button class="trade-row quote-row" type="button" data-edit="'+H(e.id)+'" aria-label="'+H(label)+'" title="'+H(label)+'">'+
+   '<b class="trade-name">'+H(name||e.code)+(name?' <small>'+H(e.code)+'</small>':'')+'</b>'+
+   '<time datetime="'+H(e.date)+'">'+H(e.date.slice(5).replace('-','/'))+'</time>'+
+   '<strong class="trade-price">'+amount(e)+'</strong></button>';
+ };
  const compact=(e,name,code)=>{
   const qty=e.qty?num(e.qty)+' 股':'';
   const label=[name,code,C.trades[e.type],e.date,qty,amount(e),e.note].filter(Boolean).join('，');
@@ -119,7 +126,7 @@ function stockRecords(title,rows,empty,description,grouped=false){
    const name=group.find(e=>e.name&&e.name!==code)?.name;
    return '<div class="trade-group" role="group" aria-label="'+H(name?name+' '+code:code)+'">'+group.map(e=>compact(e,name,code)).join('')+'</div>';
   }).join('');
- }else content=rows.map(e=>line(e)).join('');
+ }else if(rows.length) content='<div class="quote-list">'+rows.map(quoteLine).join('')+'</div>';
  return '<section class="panel"><div class="between"><h2>'+title+'</h2><span class="tag">'+rows.length+' 筆</span></div>'+
  (content||'<p class="empty">'+empty+'</p>')+'<p class="hint">'+description+'</p></section>';
 }
