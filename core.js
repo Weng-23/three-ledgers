@@ -326,6 +326,22 @@ function parseCsv(src){
  req(!quote,'CSV 有未閉合的引號。');if(cell||row.length||closed)finish();return rows;
 }
 const openHeader=['股票代號','中文名稱','股數','總成本','期初日期','備註'];
+function parseTripPocket(src,db){
+ const x=JSON.parse(src);
+ req(x&&x.format==='trip-pocket-expenses-v1'&&str(x.trip,36,1)&&Array.isArray(x.rows)&&x.rows.length>=1&&x.rows.length<=2500,'請選「出國小幫手」匯出的旅費檔，不是整本 JSON 備份。');
+ const used=new Set(db.personal.map(r=>r.id)),seen=new Set();let skipped=0,total=0;
+ const rows=[];
+ for(const r of x.rows){
+  req(r&&typeof r.id==='string'&&/^[a-zA-Z0-9-]{1,66}$/.test(r.id)&&!seen.has(r.id)&&dateOk(r.date)&&str(r.name,160,1)&&str(r.category,12,1),'旅費檔有重複或格式不正確的紀錄。');
+  seen.add(r.id);
+  const id='trip-pocket-'+r.id,travel={currency:r.currency,foreign:r.foreign,rate:r.rate,actual:null,trip:x.trip.trim()},amount=convertFx(travel).amount;
+  req(amount===r.amount,'旅費換算金額不一致，未匯入。');
+  if(used.has(id)){skipped++;continue}
+  rows.push({id,date:r.date,note:r.category+' · '+r.name,type:'out',cat:'國外旅遊',amount,travel});total+=amount;
+ }
+ return {rows,skipped,total,trip:x.trip};
+}
+
 function parseOpening(src,asOf,existing){
  const [raw,...rows]=parseCsv(src);req(raw&&rows.length,'CSV 沒有可匯入的持股。');
  const header=raw.map(x=>x.replace(/\s/g,''));
@@ -366,6 +382,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,stallDailyMonth,annual,billsFor,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,stallDailyMonth,annual,billsFor,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseTripPocket,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);

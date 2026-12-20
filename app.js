@@ -232,6 +232,7 @@ function overviewView(){
 function backupView(){
  return top('','資料留在本機','備份三本帳','不需綁銀行、券商或匯入舊試算表。')+
  '<section class="panel"><h2>整本帶走</h2><p class="hint note">JSON 備份包含個人、攤販（含日常支出）、個人股票和合資的資料，換手機或重新安裝前請先匯出。不要公開分享備份。</p><button type="button" class="primary full" data-export>匯出備份（JSON）</button><button type="button" class="plain full" data-import>用備份還原</button><input type="file" class="hide" id="file" accept=".json,application/json" aria-label="選擇三本帳備份"></section>'+
+ '<section class="panel"><h2>匯入出國小幫手旅費</h2><p class="hint">先在出國小幫手的「外幣預算」選「匯出給三本帳（JSON）」。這裡只新增到個人國外旅遊，不會覆蓋舊帳。若已手動記過同一筆，請先比對。</p><button type="button" class="plain full" data-trip-pocket>選旅費檔並預覽</button><input class="hide" type="file" id="trip-pocket-file" accept=".json,application/json" aria-label="選擇旅費檔"></section>'+
  '<section class="panel"><h2>分帳匯出 CSV</h2><p class="hint">選月份和帳本，可在試算表開啟，不需上傳到雲端。</p>'+monthbar()+sel('匯出帳本','export-key',Object.entries(sheetLabels),'personal')+'<button type="button" class="plain full" data-csv>匯出該月 CSV</button></section>'+
  '<section class="panel"><h2>匯入期初持股</h2><p class="hint">先下載範本，可在試算表填寫股票代號、實有股數和總成本，存成 UTF-8 CSV。代號欄請用文字格式保留前導零。只匯入期初持股，不會匯入歷史交易或覆蓋舊資料。</p>'+
  sel('匯入到','opening-key',[['stocks','個人股票'],['jointStocks','合資股票']],'stocks')+inp('未填日期時使用','opening-date','date',today())+
@@ -731,6 +732,21 @@ $('main').addEventListener('change',async e=>{
  if(e.target.id==='shift-file'){const f=e.target.files?.[0];e.target.value='';await shiftFile(f);return;}
  if(e.target.id==='overview-year'&&/^[0-9]{4}$/.test(e.target.value)){overviewYear=e.target.value;render();$('overview-year').focus();return;}
  if(e.target.id==='month'){if(/^\d{4}-(0[1-9]|1[0-2])$/.test(e.target.value)){months[monthKey()]=e.target.value;render()}return;}
+ if(e.target.id==='trip-pocket-file'){
+  const f=e.target.files?.[0];e.target.value='';if(!f)return;
+  try{
+   if(f.size>2000000)throw Error('旅費檔案過大。');
+   const source=await f.text(),preview=C.parseTripPocket(source,db);
+   if(!preview.rows.length){flash('這份檔案的旅費已經匯入。');return}
+   const detail=preview.rows.slice(0,4).map(r=>r.date+' '+r.note+' '+val(r.amount)).join('、');
+   if(!await confirmAction('「'+preview.trip+'」新增 '+preview.rows.length+' 筆，共 '+val(preview.total)+'。跳過已匯入 '+preview.skipped+' 筆。'+detail+(preview.rows.length>4?' 等':'')+'。若已手動記過，請先取消核對。','確認新增旅費'))return;
+   const current=C.parseTripPocket(source,db);
+   if(current.rows.length!==preview.rows.length||current.total!==preview.total)throw Error('紀錄有變動，請重新預覽。');
+   let seq=nextSeq();save({...db,personal:[...db.personal,...current.rows.map(r=>({...r,seq:seq++}))]});
+   tab='personal';months.personal=current.rows.map(r=>r.date).sort().at(-1).slice(0,7);render();flash('已匯入 '+current.rows.length+' 筆旅費');
+  }catch(err){flash('未匯入：'+err.message)}
+  return;
+ }
  if(e.target.id==='opening-file'){
   const f=e.target.files?.[0];e.target.value='';if(!f)return;
   try{
@@ -804,6 +820,7 @@ $('main').addEventListener('click',e=>{
   dl('三本帳_'+sheetLabels[key]+'_'+month+'.csv',C.csv(C.csvRows(db,key,month)),'text/csv;charset=utf-8');
  }
  if(Object.hasOwn(b.dataset,'template'))dl('三本帳_期初持股範本.csv',C.csv([C.openHeader]),'text/csv;charset=utf-8');
+ if(Object.hasOwn(b.dataset,'tripPocket'))$('trip-pocket-file').click();
  if(Object.hasOwn(b.dataset,'opening'))$('opening-file').click();
  if(b.dataset.quote)openForm('quote',null,b.dataset.quote,today());
  if(Object.hasOwn(b.dataset,'export'))dl('三本帳_備份_'+today()+'.json',JSON.stringify(db,null,2),'application/json');
