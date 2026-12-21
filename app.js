@@ -849,7 +849,7 @@ $('main').addEventListener('click',e=>{
  if(Object.hasOwn(b.dataset,'import'))$('file').click();
  if(Object.hasOwn(b.dataset,'raw'))try{dl('三本帳_原始資料_'+today()+'.json',localStorage.getItem(KEY)||'','application/json')}catch{flash('讀取原始資料失敗')}
 });
-document.querySelector('.nav').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;render();window.scrollTo(0,0)});
+document.querySelector('.nav').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(!b)return;tab=b.dataset.tab;if(tab==='stocks')stockBook='jointStocks';render();window.scrollTo(0,0)});
 render();
 if('serviceWorker' in navigator&&location.protocol!=='file:'){
  navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(()=>navigator.serviceWorker.ready).then(()=>{offline=true;status()}).catch(()=>{});
