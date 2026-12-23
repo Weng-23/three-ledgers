@@ -151,3 +151,4 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .stock-lookup-option b{flex:none;font-variant-numeric:tabular-nums}
 .stock-lookup-option span{min-width:0;overflow-wrap:anywhere;line-height:1.25}
 @media(max-width:350px){.stock-lookup-options{grid-template-columns:1fr}}
+.quote-status{padding:.75rem 1rem}.quote-status .plain{font-size:.8rem}.quote-status .primary{font-size:.85rem}.quote-status button:disabled{opacity:.55}.close-date{font-size:.7rem;color:var(--muted)}
