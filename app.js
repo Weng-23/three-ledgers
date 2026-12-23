@@ -91,14 +91,32 @@ function cashView(){
  (rows||'<p class="empty">這個月還沒記帳。用上方按鈕記第一筆。</p>')+'</section>'+
  (x.categories.length?'<section class="panel"><h2>支出按類別</h2><div class="stats">'+x.categories.map(([n,v])=>metric(H(n),val(v))).join('')+'</div></section>':'');
 }
-function holdingCard(e){
- const priced=e.price!==null,gain=priced?e.value-e.cost:null;
- const field=(label,value,cls='')=>'<div><dt>'+label+'</dt><dd class="'+cls+'">'+value+'</dd></div>';
- return '<article class="holding"><div class="between"><h3>'+H(e.name||e.code)+(e.name?' <small>'+H(e.code)+'</small>':'')+'</h3><button type="button" class="plain" data-quote="'+H(e.code)+'" aria-label="'+H(e.name||e.code)+'：買賣／市價">買賣／市價</button></div>'+
- '<p class="hint">'+num(e.shares)+' 股 · 平均成本 '+val(e.cost/e.shares)+'／股</p>'+
- '<p class="hint">'+(priced?'市價 '+val(e.price)+'／股 · '+H(e.quoteDate):'尚未填入市價')+'</p>'+
- '<dl class="holding-metrics">'+field('總成本',val(e.cost))+field('目前市值',priced?val(e.value):'未估值')+field('未實現損益',priced?(gain>0?'+':'')+val(gain):'—',priced?css(gain,true):'')+'</dl></article>';
+function holdingGain(e){
+ const gain=e.price!==null?e.value-e.cost:null;
+ return {gain,pct:gain!==null&&e.cost>0?(gain/e.cost*100):null};
 }
+const holdingWhole=n=>wholeStockVal(n).replace('NT$','');
+function holdingCard(e){
+ const priced=e.price!==null,{gain,pct}=holdingGain(e),name=H(e.name||e.code),code=H(e.code);
+ const signed=(gain>0?'+':'')+holdingWhole(gain??0);
+ const pctText=pct===null?'': '（'+(pct>0?'+':'')+pct.toFixed(2)+'%）';
+ return '<article class="holding holding-compact"><div class="holding-head"><h3 title="'+name+'"><span>'+name+'</span>'+(e.name&&e.name!==e.code?' <small>'+code+'</small>':'')+'</h3>'+
+ '<strong class="holding-gain '+(priced?css(gain,true):'muted')+'" title="未實現損益與報酬率">'+(priced?signed+pctText:'未估值')+'</strong></div>'+
+ '<div class="holding-lines"><p class="holding-line"><span>'+num(e.shares)+'股</span><span>均價 '+num(e.cost/e.shares/100)+'</span><span>市價 '+(priced?num(e.price/100):'—')+'</span></p>'+
+ '<p class="holding-line holding-totals"><span>成本 <b>'+holdingWhole(e.cost)+'</b></span><span>市值 <b>'+(priced?holdingWhole(e.value):'—')+'</b></span></p>'+
+ '<button type="button" class="plain holding-more" data-holding-menu="'+code+'" aria-label="'+name+'：完整明細與買賣／市價" aria-haspopup="dialog">⋯</button></div></article>';
+}
+function openHoldingMenu(code){
+ const portfolio=C.portfolio(db[stockBook].filter(e=>e.date<=today()),months[stockBook]),e=portfolio.holdings.find(x=>x.code===code);
+ if(!e)return;
+ const priced=e.price!==null,{gain,pct}=holdingGain(e),field=(label,value,cls='')=>'<div><dt>'+label+'</dt><dd class="'+cls+'">'+value+'</dd></div>';
+ $('holding-menu-title').textContent=(e.name||e.code)+(e.name&&e.name!==e.code?' '+e.code:'');
+ $('holding-menu-detail').innerHTML='<dl class="holding-detail">'+field('股數',num(e.shares)+' 股')+field('平均成本',val(e.cost/e.shares)+'／股')+field('市價',priced?val(e.price)+'／股':'尚未填入')+field('市價更新日期',priced?H(e.quoteDate):'—')+field('總成本',val(e.cost))+field('目前市值',priced?val(e.value):'未估值')+field('未實現損益',priced?(gain>0?'+':'')+val(gain):'—',priced?css(gain,true):'')+field('未實現報酬率',pct===null?'—':(pct>0?'+':'')+pct.toFixed(2)+'%',pct===null?'':css(pct,true))+'</dl>';
+ $('holding-menu-trade').dataset.code=code;
+ $('holding-menu').showModal();
+}
+$('holding-menu-close').addEventListener('click',()=>$('holding-menu').close());
+$('holding-menu-trade').addEventListener('click',()=>{const code=$('holding-menu-trade').dataset.code;$('holding-menu').close();openForm('quote',null,code,today());});
 function stockRecords(title,rows,empty,description,grouped=false){
  const amount=e=>['div','open'].includes(e.type)?val(e.amount):val(e.price)+'／股';
  const quoteLine=e=>{
@@ -145,7 +163,7 @@ function stocksView(){
  '<div class="stats">'+metric('本月已實現損益',wholeStockVal(report.monthRealized),css(report.monthRealized,true))+metric('本月入帳股息',wholeStockVal(report.monthDividend))+metric('累計已實現損益',wholeStockVal(p.realized),css(p.realized,true))+metric('累計入帳股息',wholeStockVal(p.dividend))+metric('未實現損益'+(p.missing?'（部分）':''),p.holdings.length&&p.missing===p.holdings.length?'—':wholeStockVal(p.unrealized),css(p.unrealized,true))+metric(p.missing?'累計損益＋股息（不完整）':'累計損益＋股息',p.missing===p.holdings.length&&p.holdings.length?'—':wholeStockVal(total),css(total,true))+'</div>'+
  '<div class="twocol trade-actions">'+action('＋ 記買賣','trade')+action('＋ 股息','div')+action('更新市價','quote')+'</div>'+
  '<section class="panel"><div class="between"><h2>目前持股</h2><span class="tag">'+p.holdings.length+' 檔</span></div>'+
- (p.holdings.map(holdingCard).join('')||'<p class="empty">還沒有持股。可以記買進，或到「備份」匯入原有的期初持股。</p>')+'<button class="plain opening-action" type="button" data-add="open">記期初持股</button></section>'+
+ (p.holdings.length?'<p class="hint holdings-guide">台幣 · 右上為未實現損益與報酬率 · 點 ⋯ 看明細</p>'+p.holdings.map(holdingCard).join(''):'<p class="empty">還沒有持股。可以記買進，或到「備份」匯入原有的期初持股。</p>')+'<button class="plain opening-action" type="button" data-add="open">記期初持股</button></section>'+
  stockRecords('本月交易紀錄',rows.filter(e=>e.type!=='quote'),'本月尚無交易或股息。','交易以股數記錄，採移動平均成本。買進費用計入成本，賣出費稅從收入扣除。股息填實際入帳總額，不是每股金額。',true)+
  stockRecords('本月市價更新',rows.filter(e=>e.type==='quote'),'本月尚無市價更新。','手動市價只用來估值，不會改變持股數或成本，也不是即時報價。');
 }
@@ -844,6 +862,7 @@ $('main').addEventListener('click',e=>{
  if(Object.hasOwn(b.dataset,'template'))dl('三本帳_期初持股範本.csv',C.csv([C.openHeader]),'text/csv;charset=utf-8');
  if(Object.hasOwn(b.dataset,'tripPocket'))$('trip-pocket-file').click();
  if(Object.hasOwn(b.dataset,'opening'))$('opening-file').click();
+ if(b.dataset.holdingMenu){openHoldingMenu(b.dataset.holdingMenu);return;}
  if(b.dataset.quote)openForm('quote',null,b.dataset.quote,today());
  if(Object.hasOwn(b.dataset,'export'))dl('三本帳_備份_'+today()+'.json',JSON.stringify(db,null,2),'application/json');
  if(Object.hasOwn(b.dataset,'import'))$('file').click();
