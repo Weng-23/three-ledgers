@@ -1,0 +1,42 @@
+name: Refresh Taiwan closing prices
+on:
+  schedule:
+    - cron: '27 8,11 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: public-market-quotes
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and validate public exchange data
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp="$(mktemp -d)"
+          if git ls-remote --exit-code --heads origin market-data >/dev/null; then
+            git fetch origin market-data
+            git show FETCH_HEAD:market-quotes.json > "$temp/old.json"
+            branch_exists=yes
+          else
+            branch_exists=no
+          fi
+          cp fetch-market.py "$temp/fetch.py"
+          python "$temp/fetch.py" "$temp/old.json" "$temp/market-quotes.json"
+          if [ "$branch_exists" = yes ]; then
+            git switch -C market-data FETCH_HEAD
+          else
+            git switch --orphan market-data
+          fi
+          cp "$temp/market-quotes.json" market-quotes.json
+          git add market-quotes.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Refresh public Taiwan closing prices"
+          git push origin HEAD:refs/heads/market-data
