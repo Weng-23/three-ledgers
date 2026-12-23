@@ -142,3 +142,12 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 .holding-detail dt{font-size:.83rem;color:var(--muted)}
 .holding-detail dd{margin:0;font-weight:700;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 @media(max-width:350px){.holding-gain{font-size:.78rem}.holding-line{font-size:.75rem;gap:.1rem .35rem}.holding-compact h3{font-size:.9rem}}
+
+/* Stock-name/code lookup uses in-page buttons, including iPhone and offline. */
+#stock-lookup{margin-bottom:.35rem}
+#stock-lookup .hint{margin-top:.1rem;font-size:.8rem}
+.stock-lookup-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.35rem;margin:.35rem 0 .6rem}
+.stock-lookup-option{display:flex;align-items:baseline;gap:.35rem;min-width:0;text-align:left;font-size:.8rem;padding:.4rem .5rem}
+.stock-lookup-option b{flex:none;font-variant-numeric:tabular-nums}
+.stock-lookup-option span{min-width:0;overflow-wrap:anywhere;line-height:1.25}
+@media(max-width:350px){.stock-lookup-options{grid-template-columns:1fr}}
