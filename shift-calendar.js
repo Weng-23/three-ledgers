@@ -8,7 +8,8 @@ const shift=(s,db)=>db.days[s]?.shift||auto(s,db);
 const monthDates=(y,m)=>Array.from({length:new Date(Date.UTC(y,m,0)).getUTCDate()},(_,i)=>iso(new Date(Date.UTC(y,m-1,i+1))));
 const KEY='three-ledgers-shift-calendar-v1', schema='three-ledgers-shift/1';
 const types=['早班','晚班','休假','特休','病假','事假'];
-const empty=()=>({schema,settings:{anchor:'',first:''},days:{},memos:{},holidays:{},confirmedYears:[]});
+const MAX_MEMOS=30;
+const empty=()=>({schema,settings:{anchor:'',first:''},days:{},memos:{},memoItems:{},holidays:{},confirmedYears:[]});
 const dateOk=d=>typeof d==='string'&&/^(19\d\d|[2-9]\d{3})-\d{2}-\d{2}$/.test(d)&&Number.isFinite(+date(d))&&iso(date(d))===d;
 const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 function parse(x){
@@ -24,7 +25,15 @@ function parse(x){
   if(!object(x.memos)||Object.keys(x.memos).length>20000)throw Error('備份的備忘錄格式無效。');
   for(const [d,m] of Object.entries(x.memos)){
    if(!dateOk(d)||typeof m!=='string'||m.length>300)throw Error('備份有無效的每日備忘錄。');
-   if(m.trim())c.memos[d]=m.trim();
+   if(m.trim()){c.memos[d]=m.trim();c.memoItems[d]=[m.trim()];}
+  }
+ }
+ if(x.schema===schema&&Object.hasOwn(x,'memoItems')){
+  if(!object(x.memoItems)||Object.keys(x.memoItems).length>20000)throw Error('備份的多筆備忘格式無效。');
+  for(const [d,items] of Object.entries(x.memoItems)){
+   if(!dateOk(d)||!Array.isArray(items)||items.length>MAX_MEMOS||items.some(m=>typeof m!=='string'||m.length>300))throw Error('備份有無效的每日備忘項目。');
+   const list=items.map(m=>m.trim()).filter(Boolean);
+   if(list.length){c.memoItems[d]=list;c.memos[d]=list[0];}else{delete c.memoItems[d];delete c.memos[d];}
   }
  }
  for(const [d,h] of Object.entries(x.holidays)){
@@ -39,5 +48,12 @@ const move=(m,n)=>{
  const d=date(m+'-01');d.setUTCMonth(d.getUTCMonth()+n);
  return d.getUTCFullYear()>=1900&&d.getUTCFullYear()<=9999?iso(d).slice(0,7):m;
 };
-root.ShiftCalendar={KEY,types,empty,dateOk,parse,move,date,holiday,shift,monthDates};
+const memosFor=(db,d)=>Array.isArray(db.memoItems?.[d])?db.memoItems[d]:db.memos?.[d]?[db.memos[d]]:[];
+function withMemos(db,d,items){
+ if(!dateOk(d)||!Array.isArray(items)||items.length>MAX_MEMOS||items.some(m=>typeof m!=='string'||m.length>300))throw Error('每則備忘最多 300 字，每日最多 '+MAX_MEMOS+' 則。');
+ const list=items.map(m=>m.trim()).filter(Boolean),memos={...db.memos},memoItems={...db.memoItems};
+ if(list.length){memos[d]=list[0];memoItems[d]=list;}else{delete memos[d];delete memoItems[d];}
+ return {...db,memos,memoItems};
+}
+root.ShiftCalendar={KEY,types,empty,dateOk,parse,move,date,holiday,shift,monthDates,memosFor,withMemos,MAX_MEMOS};
 })(typeof module==='object'?module.exports:globalThis);

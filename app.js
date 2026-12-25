@@ -359,22 +359,30 @@ function shiftReminderURL(title){
  const params=new URLSearchParams({name:shiftReminderName,input:'text',text:title});
  return 'shortcuts://run-shortcut?'+params.toString().replace(/\+/g,'%20');
 }
+function shiftMemoRows(items){
+ return (items.length?items:['']).map((memo,i)=>'<div class="shift-memo-row"><textarea class="shift-memo-input" data-shift-memo-input id="shift-memo-'+i+'" aria-label="備忘錄第 '+(i+1)+' 項" rows="2" maxlength="300" placeholder="事項 '+(i+1)+'">'+H(memo)+'</textarea>'+shiftButton('提醒','reminder',' data-memo-index="'+i+'" aria-label="第 '+(i+1)+' 項用 iPhone 設提醒"','plain shift-memo-action')+shiftButton('移除','remove-memo',' data-memo-index="'+i+'" aria-label="移除第 '+(i+1)+' 項"','plain danger shift-memo-action')+'</div>').join('');
+}
+function shiftMemoValues(){return [...document.querySelectorAll('[data-shift-memo-input]')].map(n=>n.value);}
+function shiftMemoReplace(items,focusIndex){
+ $('shift-memo-list').innerHTML=shiftMemoRows(items);
+ $('shift-memo-'+Math.max(0,focusIndex))?.focus();
+}
 function shiftView(){
  if(!SC)return '<section class="panel">班表尚未載入，請連網後重新開啟。</section>';
  const asof=today(),ds=SC.monthDates(+shiftMonth.slice(0,4),+shiftMonth.slice(5)),year=+shiftMonth.slice(0,4),configured=!!shiftDb.settings.anchor;
  const options=SC.types.map(x=>[x,x]),date=shiftEdit;
  const editor=date?'<section class="panel"><h2>'+H(date)+' 班別</h2>'+(SC.holiday(date,shiftDb)?'<p class="hint">'+H(SC.holiday(date,shiftDb))+'</p>':'')+sel('當日班別','shift-override',[['','依輪班規則'],...options],shiftDb.days[date]?.shift||'')+
- '<label>備忘錄（選填）<textarea id="shift-memo" rows="3" maxlength="300" placeholder="例如：交接事項、要帶的東西">'+H(shiftDb.memos[date]||'')+'</textarea></label>'+
- '<p class="hint">清空文字再儲存即可移除備忘。</p>'+
+ '<h3>備忘錄（選填）</h3><div id="shift-memo-list">'+shiftMemoRows(SC.memosFor(shiftDb,date))+'</div>'+
+ shiftButton('＋ 新增事項','add-memo','','plain full')+
+ '<p class="hint">每筆可獨立編輯、移除或提醒；按儲存才會保留修改。</p>'+
  '<div class="twocol">'+shiftButton('取消','close-day')+shiftButton('儲存','save-day','','primary')+'</div>'+
- shiftButton('用 iPhone 設提醒','reminder','','plain full')+
- '<details class="tight"><summary>第一次使用？設定 iPhone 捷徑</summary><p class="hint">在「捷徑」新增一個捷徑，命名為「三本帳班表提醒」。加入「新增提醒事項」，把標題選為「捷徑輸入」，通知選「在某個時間」，日期與時間選「每次都詢問」。回到這裡再點「用 iPhone 設提醒」。</p><p class="hint">班表的日期和備忘會帶進提醒標題。通知日期與時間在捷徑內選擇；更新備忘不會同步改動已建立的提醒。</p>'+
- '<a href="shortcuts://create-shortcut">打開捷徑新增</a>'+shiftButton('複製提醒文字','copy-reminder','','plain full')+'</details></section>':'';
+ '<details class="tight"><summary>第一次使用？設定 iPhone 捷徑</summary><p class="hint">在「捷徑」新增一個捷徑，命名為「三本帳班表提醒」。加入「新增提醒事項」，把標題選為「捷徑輸入」，通知選「在某個時間」，日期與時間選「每次都詢問」。回到這裡再點每筆右側的「提醒」。</p><p class="hint">班表日期和選定的那一筆備忘會帶進提醒標題。通知日期與時間在捷徑內選擇；更新備忘不會同步改動已建立的提醒。</p>'+
+ '<a href="shortcuts://create-shortcut">打開捷徑新增</a>'+shiftButton('複製當日備忘文字','copy-reminder','','plain full')+'</details></section>':'';
  const cal='<div class="shift-grid">'+['日','一','二','三','四','五','六'].map(s=>'<div class="shift-week">'+s+'</div>').join('')+
  '<div aria-hidden="true"></div>'.repeat(SC.date(ds[0]).getUTCDay())+ds.map(d=>{
-   const s=SC.shift(d,shiftDb),h=SC.holiday(d,shiftDb),memo=!!shiftDb.memos[d];
+   const s=SC.shift(d,shiftDb),h=SC.holiday(d,shiftDb),memoCount=SC.memosFor(shiftDb,d).length,memo=memoCount>0;
    const c=s==='早班'?'early':s==='晚班'?'late':s==='未設定'?'unset':'rest';
-   return shiftButton('<b>'+Number(d.slice(-2))+'</b><span>'+s+'</span>'+(memo?'<i class="shift-memo-dot" aria-hidden="true"></i>':''),'day',' data-shift-day="'+d+'" aria-label="'+H(d+' '+s+(h?' '+h:'')+(memo?' 有備忘':''))+'"'+(d===asof?' aria-current="date"':''),'shift-cell '+c);
+   return shiftButton('<b>'+Number(d.slice(-2))+'</b><span>'+s+'</span>'+(memo?'<i class="shift-memo-dot'+(memoCount>1?' with-count':'')+'" aria-hidden="true">'+(memoCount>1?memoCount:'')+'</i>':''),'day',' data-shift-day="'+d+'" aria-label="'+H(d+' '+s+(h?' '+h:'')+(memo?' 有備忘（'+memoCount+' 則）':''))+'"'+(d===asof?' aria-current="date"':''),'shift-cell '+c);
  }).join('')+'</div>';
  const setup=shiftSettings||!configured||shiftError?'<section class="panel"><h2>輪班設定</h2>'+
  inp('起始日期','shift-anchor','date',shiftDb.settings.anchor,'min="1900-01-01" max="9999-12-31"')+
@@ -386,7 +394,7 @@ function shiftView(){
  '<input class="hide" type="file" id="shift-file" accept=".json,application/json" aria-label="選擇班表備份"></section>':'';
  return '<section class="panel shift-panel"><div class="between"><h2>月曆班表</h2>'+shiftButton('班表設定','settings',' aria-expanded="'+(shiftSettings||!configured||shiftError)+'"')+'</div>'+
  '<div class="month">'+shiftButton('‹','prev',' aria-label="上個月"')+'<input id="shift-month" aria-label="顯示班表月份" type="month" min="1900-01" max="9999-12" value="'+shiftMonth+'">'+shiftButton('›','next',' aria-label="下個月"')+shiftButton('本月','now')+'</div>'+
- '<p class="hint">'+(configured?'點日期可查看、改班或寫備忘；有圓點表示有備忘。':'可先匯入原 App 備份，或在下方設定班制。')+'</p>'+
+ '<p class="hint">'+(configured?'點日期可查看、改班或寫備忘；有圓點表示有備忘，多筆顯示數量。':'可先匯入原 App 備份，或在下方設定班制。')+'</p>'+
  (year!==2027&&!shiftDb.confirmedYears.includes(year)?'<p class="hint">本年度未內建完整假日，班表請以公司公告為準。</p>':'')+
  (shiftError?'<p class="hint" role="alert">無法讀取原班表，請用班表備份還原。</p>':'')+cal+'</section>'+editor+setup;
 }
@@ -395,7 +403,7 @@ async function shiftFile(file){
  shiftImport=true;
  try{
   if(file.size>10000000)throw Error('班表備份檔案過大。');
-  const next=SC.parse(JSON.parse(await file.text())),count=Object.keys(next.days).length,memos=Object.keys(next.memos).length;
+  const next=SC.parse(JSON.parse(await file.text())),count=Object.keys(next.days).length,memos=Object.values(next.memoItems).reduce((n,items)=>n+items.length,0);
   if(tab!=='shift'||!await confirmAction('將匯入輪班設定與 '+count+' 天手動班別及 '+memos+' 則備忘，取代目前的班表和備忘，不會更動三本帳的帳務。','匯入班表'))return;
   shiftSave(next,true);shiftEdit='';shiftSettings=false;
   shiftMonth=next.settings.anchor?.slice(0,7)||today().slice(0,7);
@@ -405,9 +413,19 @@ async function shiftFile(file){
 }
 function shiftClick(b){
  const a=b.dataset.shift;
+ if(a==='add-memo'||a==='remove-memo'){
+  if(!SC.dateOk(shiftEdit))return;
+  const items=shiftMemoValues();
+  if(a==='add-memo'){if(items.length>=SC.MAX_MEMOS){flash('每日最多 '+SC.MAX_MEMOS+' 筆備忘。');return;}items.push('');shiftMemoReplace(items,items.length-1);}
+  else{const i=Number(b.dataset.memoIndex);if(!Number.isInteger(i)||i<0||i>=items.length)return;items.splice(i,1);shiftMemoReplace(items,Math.min(i,items.length-1));}
+  return;
+ }
  if(a==='reminder'||a==='copy-reminder'){
   if(!SC.dateOk(shiftEdit))return;
-  const title=shiftReminderTitle(shiftEdit,$('shift-memo').value,SC.shift(shiftEdit,shiftDb));
+  const items=shiftMemoValues(),i=Number(b.dataset.memoIndex);
+  if(a==='reminder'&&(!Number.isInteger(i)||!items[i]?.trim())){flash('先輸入這筆備忘文字。');return;}
+  const memo=a==='reminder'?items[i]:items.map(m=>m.trim()).filter(Boolean).join('；');
+  const title=shiftReminderTitle(shiftEdit,memo,SC.shift(shiftEdit,shiftDb));
   if(a==='reminder'){location.href=shiftReminderURL(title);return;}
   if(!navigator.clipboard?.writeText){flash('無法使用剪貼簿，可長按備忘文字自行複製。');return;}
   navigator.clipboard.writeText(title).then(()=>flash('已複製，可貼到 iPhone 提醒事項。')).catch(()=>flash('無法複製，可長按備忘文字自行複製。'));
@@ -433,10 +451,9 @@ function shiftClick(b){
  }
  if(a==='save-day'){
   if(!SC.dateOk(shiftEdit))return;
-  const s=$('shift-override').value,days={...shiftDb.days},memos={...shiftDb.memos},memo=$('shift-memo').value.trim();
+  const s=$('shift-override').value,days={...shiftDb.days},items=shiftMemoValues();
   if(s)days[shiftEdit]={shift:s};else delete days[shiftEdit];
-  if(memo)memos[shiftEdit]=memo;else delete memos[shiftEdit];
-  shiftSave({...shiftDb,days,memos});shiftEdit='';flash('已儲存');
+  shiftSave(SC.withMemos({...shiftDb,days},shiftEdit,items));shiftEdit='';flash('已儲存');
  }
  render();
  if((a==='close-day'||a==='save-day')&&prevEdit)document.querySelector('[data-shift-day="'+prevEdit+'"]')?.focus();
