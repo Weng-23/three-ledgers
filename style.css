@@ -80,7 +80,7 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 
 
 /* Monthly shift calendar, separate from the ledger records. */
-.nav{grid-template-columns:repeat(6,minmax(0,1fr))}
+.nav{grid-template-columns:repeat(5,minmax(0,1fr))}
 .nav button{padding-inline:0;letter-spacing:0}
 .shift-panel{padding-inline:clamp(.55rem,3.5vw,1rem)}
 .shift-panel .month{gap:.35rem}

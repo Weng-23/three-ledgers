@@ -196,6 +196,29 @@ function billsFor(db,month){
   return {...b,complete:!!check,entry:entry?.id??null,actual:entry?.amount??null};
  });
 }
+// Include only checked bills with a positive amount. A linked cash record is already in personal.
+function billAccounting(db,month){
+ const all=billsFor(db,month),visible=all.filter(b=>!b.skips?.includes(month)),used=new Set(all.filter(b=>b.entry).map(b=>b.entry));
+ const matches=new Map(),additional=[];
+ const expenses=db.personal.filter(r=>r.type==='out'&&r.date.slice(0,7)===month);
+ for(const b of visible){
+  if(!b.complete||b.entry||b.amount===null)continue;
+  // Match an explicitly entered identical expense once, rather than double counting it.
+  const same=expenses.find(r=>!used.has(r.id)&&r.note.trim()===b.name&&r.amount===b.amount);
+  if(same){used.add(same.id);matches.set(b.id,same.id);continue;}
+  additional.push({id:b.id,name:b.name,amount:b.amount,month});
+ }
+ const amount=additional.reduce((n,b)=>n+b.amount,0);
+ return {additional,amount,matches,checkedTotal:visible.filter(b=>b.complete&&(b.actual??b.amount)!==null).reduce((n,b)=>n+(b.actual??b.amount),0)};
+}
+function personalCash(db,period){
+ const base=cash(db.personal,period);
+ const months=period.length===4?Array.from({length:12},(_,i)=>period+'-'+String(i+1).padStart(2,'0')):[period];
+ const bills=months.flatMap(m=>billAccounting(db,m).additional);
+ const billOut=bills.reduce((n,b)=>n+b.amount,0),categories=new Map(base.categories);
+ if(billOut)categories.set('帳單清單（勾選）',billOut);
+ return {...base,billOut,billRows:bills,out:base.out+billOut,net:base.net-billOut,categories:[...categories.entries()].sort((a,b)=>b[1]-a[1])};
+}
 function billImport(raw){
  const lines=String(raw).trim().split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
  req(lines.length>0&&lines.length<=100,'請貼上 1 至 100 筆帳單。');
@@ -242,11 +265,11 @@ function annual(db,year){
   req(Number.isSafeInteger(realized)&&Number.isSafeInteger(dividend),'年度投資金額超出範圍。');
   return {realized,dividend,monthly};
  });
- const personal=cash(db.personal,year),stall=cash(db.stall,year),travel=personal.rows.filter(r=>r.travel).reduce((a,r)=>a+r.amount,0);
+ const personal=personalCash(db,year),stall=cash(db.stall,year),travel=personal.rows.filter(r=>r.travel).reduce((a,r)=>a+r.amount,0);
  let put=0,take=0;for(const r of db.funding){if(r.date.slice(0,4)!==year)continue;if(r.type==='put')put+=r.amount;else take+=r.amount;}
  const closed=db.closings.filter(x=>x.month.slice(0,4)===year).length;
  return {personal,stall,travel,stocks:books[0],jointStocks:books[1],put,take,closed,months:months.map(month=>({
-  month,personal:cash(personal.rows,month),stall:cash(stall.rows,month),stocks:books[0].monthly.get(month),jointStocks:books[1].monthly.get(month)
+  month,personal:personalCash(db,month),stall:cash(stall.rows,month),stocks:books[0].monthly.get(month),jointStocks:books[1].monthly.get(month)
  }))};
 }
 function capital(xs,asOfMonth=''){
@@ -370,7 +393,8 @@ function csvRows(db,key,month){
  const v=x=>x===undefined?'':x/100;
  if(key==='personal')
   return [['日期','類型','分類','金額（新台幣）','備註','旅遊名稱','原幣','原幣金額','輸入匯率（台幣／1 原幣）','實扣台幣'],
-    ...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',cashCategory(db,r.cat),v(r.amount),r.note,r.travel?.trip??'',r.travel?.currency??'',v(r.travel?.foreign),r.travel?.rate??'',v(r.travel?.actual??undefined)])];
+    ...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',cashCategory(db,r.cat),v(r.amount),r.note,r.travel?.trip??'',r.travel?.currency??'',v(r.travel?.foreign),r.travel?.rate??'',v(r.travel?.actual??undefined)]),
+    ...billAccounting(db,month).additional.map(b=>[month,'支出','帳單清單（勾選）',v(b.amount),b.name+'（清單列計，未另記支出）','','','','',''])];
  if(key==='stall')
   return [['日期','類型','分類','金額（新台幣）','備註','營收班別'],...sorted(db[key]).map(r=>[r.date,r.type==='in'?'收入':'支出',r.cat,v(r.amount),r.note,r.type==='in'?(stallShifts[r.shift]??'未分班'):''])];
  if(key==='stallDaily')return [['日期','日常支出項目','金額（新台幣）','備註'],...sorted(db[key]).map(r=>[r.date,r.title,v(r.amount),r.note])];
@@ -382,6 +406,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,stallDailyMonth,annual,billsFor,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseTripPocket,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,stallDailyMonth,annual,billsFor,billAccounting,personalCash,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseTripPocket,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);

@@ -130,11 +130,11 @@ const monthbar=()=>'<div class="month"><button type="button" class="plain" data-
 const action=(s,a)=>'<button type="button" class="primary" data-add="'+a+'">'+s+'</button>';
 const row=(title,detail,amount,id,cls='')=>'<button class="entry" type="button" data-edit="'+H(id)+'"><div><b>'+title+'</b><small>'+detail+'</small></div><span class="'+cls+'">'+amount+'</span></button>';
 function billsPanel(month){
- const entries=C.billsFor(db,month),hidden=entries.filter(b=>b.skips?.includes(month));
+ const accounting=C.billAccounting(db,month),entries=C.billsFor(db,month),hidden=entries.filter(b=>b.skips?.includes(month));
  const list=entries.filter(b=>!b.skips?.includes(month)),done=list.filter(x=>x.complete).length;
  return '<section class="panel bills-panel"><div class="between"><h2>個人帳單清單</h2><span class="tag">'+done+'／'+list.length+' 已完成</span></div>'+
- '<p class="hint bill-guide">點左邊的圈勾選；記支出、編輯或移除在「⋯」。</p>'+
- '<div class="twocol"><button class="primary" type="button" data-bill-new>＋ 新增項目</button><button class="plain" type="button" data-bill-import>批次貼上</button></div>'+
+ '<p class="hint bill-guide">已勾選且有金額才列入個人支出（含信用卡、股票等）。取消勾選即不列計；實際已入帳不重複加總。記支出、編輯或移除在「⋯」。</p>'+
+ '<div class="stats">'+metric('本月已勾選金額',val(accounting.checkedTotal))+metric('清單自動列計',val(accounting.amount))+'</div><div class="twocol"><button class="primary" type="button" data-bill-new>＋ 新增項目</button><button class="plain" type="button" data-bill-import>批次貼上</button></div>'+
  (list.length?list.map(b=>{
   const name=H(b.name),id=H(b.id),status=b.complete?'已完成':'待完成';
   const cls='bill-status'+(b.complete?' is-done':''),mark=b.complete?'✓':'';
@@ -161,13 +161,14 @@ function stallHero(net,extra){
  '<button type="button" class="plain" data-stall-daily-new>＋ 記日常支出</button></section></div>';
 }
 function cashView(){
- const x=C.cash(db[tab],months[monthKey()]), business=tab==='stall',daily=business?C.stallDailyMonth(db.stallDaily,months.stall):null;
+ const business=tab==='stall',x=business?C.cash(db[tab],months[monthKey()]):C.personalCash(db,months[monthKey()]),daily=business?C.stallDailyMonth(db.stallDaily,months.stall):null;
  const rows=business?stallDailyRows(x.rows):x.rows.map(e=>row(H(C.cashCategory(db,e.cat)),H(e.date)+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
- return monthbar()+(business?stallHero(x.net,daily):top('','本月結餘',val(x.net),'個人收入＋'+H(C.secondaryName(db))+'收入，扣除個人支出，不含攤販與股票'))+
+ return monthbar()+(business?stallHero(x.net,daily):top('','本月結餘',val(x.net),'個人收入＋'+H(C.secondaryName(db))+'收入，扣除個人支出（含打勾帳單），不含攤販與股票交易'))+
  (business?'<div class="stats">'+metric('營業收入',val(x.income))+metric('營業支出',val(x.out))+
  metric('早班營收',val(x.shiftIncome.early))+metric('晚班營收',val(x.shiftIncome.late))+'</div>'+
  (x.shiftIncome.unassigned?'<p class="hint">營業收入含未分班 '+val(x.shiftIncome.unassigned)+'。可點舊紀錄補選班別。</p>':''):
  '<div class="stats personal-income-stats">'+metric('個人收入',val(x.income-x.secondaryIncome))+metric(H(C.secondaryName(db))+'收入',val(x.secondaryIncome))+metric('個人支出',val(x.out))+'</div>'+
+ (x.billOut?'<p class="hint">個人支出含帳單清單自動列計 '+val(x.billOut)+'；收支紀錄僅列實際入帳。</p>':'')+
  '<div class="income-name-settings"><button type="button" class="plain" data-income-name>設定收入名稱</button></div>')+
  '<div class="between">'+action(business?'＋ 記營收':'＋ 記收入','in')+action(business?'＋ 記成本':'＋ 記支出','out')+'</div>'+(business?'':billsPanel(months.personal)+travelPanel(x.rows))+
  '<section class="panel"><div class="between"><h2>'+ (business?'營業紀錄':'收支紀錄') +'</h2><span class="tag">'+(business?x.days+' 個銷售日 · ':'')+x.rows.length+' 筆</span></div>'+
@@ -325,16 +326,17 @@ function annualView(){
 }
 function overviewView(){
  if(overviewMode==='year')return overviewTabs()+annualView();
- const month=months.overview,c=C.cash(db.personal,month),s=C.cash(db.stall,month);
+ const month=months.overview,c=C.personalCash(db,month),s=C.cash(db.stall,month);
  const cashPanel=(key,title,x)=>'<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'">看明細</button></div><div class="stats">'+metric(key==='personal'?'收入合計':'收入',val(x.income))+metric('支出',val(x.out))+metric(key==='stall'?'營業淨利':'結餘',val(x.net),css(x.net))+(key==='stall'?metric('銷售日',num(x.days)+' 天'):'')+'</div></section>';
- return overviewTabs()+monthbar()+top('','各帳各算',H(month),'不把股票買進列為生活支出，也不把合資資產算成個人持股。')+
+ return overviewTabs()+monthbar()+top('','各帳各算',H(month),'個人支出含已勾選帳單金額；股票交易與合資資產仍分帳。')+
  cashPanel('personal','個人收支',c)+cashPanel('stall','攤販營運',s)+investmentSummary(month,false);
 }
 function backupView(){
  return top('','資料留在本機','備份三本帳','不需綁銀行、券商或匯入舊試算表。')+
  '<section class="panel"><h2>整本帶走</h2><p class="hint note">JSON 備份包含個人、攤販（含日常支出）、個人股票和合資的資料，換手機或重新安裝前請先匯出。不要公開分享備份。</p><button type="button" class="primary full" data-export>匯出備份（JSON）</button><button type="button" class="plain full" data-import>用備份還原</button><input type="file" class="hide" id="file" accept=".json,application/json" aria-label="選擇三本帳備份"></section>'+
+ (SC&&shiftDb&&!shiftError?'<section class="panel"><h2>舊班表資料</h2><p class="hint">班表頁面已移除，既有資料可備份，不影響其他帳本。</p><button type="button" class="plain full" data-shift="export">匯出舊班表備份</button></section>':'')+
  '<section class="panel"><h2>匯入出國小幫手旅費</h2><p class="hint">先在出國小幫手的「外幣預算」選「匯出給三本帳（JSON）」。這裡只新增到個人國外旅遊，不會覆蓋舊帳。若已手動記過同一筆，請先比對。</p><button type="button" class="plain full" data-trip-pocket>選旅費檔並預覽</button><input class="hide" type="file" id="trip-pocket-file" accept=".json,application/json" aria-label="選擇旅費檔"></section>'+
- '<section class="panel"><h2>分帳匯出 CSV</h2><p class="hint">選月份和帳本，可在試算表開啟，不需上傳到雲端。</p>'+monthbar()+sel('匯出帳本','export-key',Object.entries(sheetLabels),'personal')+'<button type="button" class="plain full" data-csv>匯出該月 CSV</button></section>'+
+ '<section class="panel"><h2>分帳匯出 CSV</h2><p class="hint">選月份和帳本，可在試算表開啟，不需上傳到雲端。個人 CSV 另含已勾選帳單列計金額。</p>'+monthbar()+sel('匯出帳本','export-key',Object.entries(sheetLabels),'personal')+'<button type="button" class="plain full" data-csv>匯出該月 CSV</button></section>'+
  '<section class="panel"><h2>匯入期初持股</h2><p class="hint">先下載範本，可在試算表填寫股票代號、實有股數和總成本，存成 UTF-8 CSV。代號欄請用文字格式保留前導零。只匯入期初持股，不會匯入歷史交易或覆蓋舊資料。</p>'+
  sel('匯入到','opening-key',[['stocks','個人股票'],['jointStocks','合資股票']],'stocks')+inp('未填日期時使用','opening-date','date',today())+
  '<button type="button" class="plain full" data-template>下載期初持股 CSV 範本</button><button type="button" class="primary full" data-opening>選 CSV 並預覽</button><input class="hide" type="file" id="opening-file" accept=".csv,text/csv" aria-label="選擇期初持股 CSV"></section>'+
@@ -746,29 +748,43 @@ function openBill(item=null){
  const month=billMonth();
  edit={key:'billForm',id:item?.id,month};
  showEdit(item?'編輯帳單項目':'新增帳單項目',
-  '<p class="hint">'+H(month)+(item?'。編輯名稱或預計金額不會改動已記支出。可在此停止以後的月份繼續列出。':'。每月項目會自動出現在往後各月，完成記號每月各自計算。')+'</p>'+
+  '<p class="hint">'+H(month)+(item?'。編輯名稱或金額不會改動已記支出。每月項目金額為共用設定；已勾選且未另行入帳的月份會依此更新。':'。每月項目會自動出現在往後各月，完成記號每月各自計算。')+'</p>'+
   inp('項目名稱','bill-name','text',item?.name??'','required maxlength="60" list="bill-suggestions"')+
   '<datalist id="bill-suggestions">'+['信貸','保險','電動車電池','電話費','網路費','水費','電費','信用卡帳單','房租＋管理費','學貸','股票'].map(x=>'<option value="'+x+'"></option>').join('')+'</datalist>'+
   inp('預計金額（可留空）','bill-amount','text',item?.amount==null?'':moneyInput(item.amount),dollars)+
   (item?'<p class="hint">'+(item.repeat?'原設定：每月':'原設定：單次')+'</p>':sel('出現頻率','bill-repeat',[['monthly','每個月'],['once','只有這個月']],'monthly'))+
-  sel('記帳方式','bill-track',[['out','可從清單記個人支出'],['track','只追蹤，不列個人支出']],item?.track?'track':'out')+
+  
   (item?.repeat?sel('是否繼續列出','bill-stop',[['keep','維持原設定'],['stop','從下個月起不再列出']],'keep'):'')+
-  '<p class="hint">若信用卡消費已逐筆記帳，卡費可用「只追蹤」避免重複；股票也可用「只追蹤」。</p>',!!item&&!item.repeat);
+  '<p class="hint">金額不分項目種類，勾選才會納入個人支出。若已有實際支出，可從「⋯」連結已記支出，避免重複。</p>',!!item&&!item.repeat);
 }
 function openBillImport(){
  edit={key:'billImport',month:billMonth()};
- showEdit('批次加入每月項目','<p class="hint">從 '+H(edit.month)+' 起每月顯示。每行一筆，格式：名稱｜金額｜只追蹤。沒有固定金額可留空；可記支出的項目不用寫「只追蹤」。不會新增支出或勾選完成。</p>'+
+ showEdit('批次加入每月項目','<p class="hint">從 '+H(edit.month)+' 起每月顯示。每行一筆，格式：名稱｜金額。沒有固定金額可留空；舊格式「只追蹤」仍可匯入。勾選後才列入支出。</p>'+
  '<label>貼上項目<textarea id="bill-paste" rows="8" maxlength="12000" required placeholder="水費&#10;網路費｜600&#10;信用卡帳單｜｜只追蹤"></textarea></label>');
 }
 function openBillExpense(item){
  edit={key:'billExpense',id:item.id,month:billMonth(),name:item.name};
  const date=today().slice(0,7)===edit.month?today():edit.month+'-01';
- showEdit('記支出：'+item.name,'<p class="hint">會記入個人帳，並把本月項目標為完成。若之前已記過，請改用「標為完成」。</p>'+
+ showEdit('記支出：'+item.name,'<p class="hint">會記入實際支出，並把本月項目標為完成；若已勾選，實際金額取代清單列計，不重複加總。若之前已記過，請改用「連結已記支出」。</p>'+
   inp('支出日期','bill-date','date',date,'required')+
   sel('支出分類','bill-cat',cashOpts('personal','out').filter(([k])=>k!=='國外旅遊'),'繳費')+
   inp('實際金額','bill-paid','text',item.amount===null?'':moneyInput(item.amount),dollars+' required'));
 }
+function openBillLink(item){
+ const month=billMonth(),used=new Set(db.billChecks.filter(c=>c.entry).map(c=>c.entry));
+ const opts=db.personal.filter(r=>r.type==='out'&&r.date.slice(0,7)===month&&!used.has(r.id)).sort((a,b)=>C.cmp(b,a)).map(r=>[r.id,r.date+' '+r.note+' '+val(r.amount)+'（'+r.cat+'）']);
+ if(!opts.length){flash('本月沒有未連結的個人支出');return;}
+ edit={key:'billLink',id:item.id,month};
+ showEdit('連結已有支出：'+item.name,'<p class="hint">選擇同一筆已記支出，會勾選帳單並採實際金額，不再重複列計。</p>'+sel('已記支出','bill-link-entry',[['','請選擇'],...opts],''));
+}
 function saveBills(){
+ if(edit.key==='billLink'){
+  const month=edit.month,item=C.billsFor(db,month).find(b=>b.id===edit.id),r=db.personal.find(r=>r.id===$('bill-link-entry').value);
+  if(!item||item.entry||!r||r.type!=='out'||r.date.slice(0,7)!==month||db.billChecks.some(c=>c.entry===r.id))throw Error('請選擇本月尚未連結的支出。');
+  save({...db,billChecks:[...db.billChecks.filter(c=>c.id!==item.id||c.month!==month),{id:item.id,month,entry:r.id}]});
+  $('edit').close();render();flash('已連結同一筆支出，不重複計算');return;
+ }
+
  if(edit.key==='billForm'){
   const old=db.bills.find(b=>b.id===edit.id),raw=$('bill-amount').value.trim(),amount=raw?C.money(raw):null;
   const stopping=$('bill-stop')?.value==='stop';
@@ -776,7 +792,7 @@ function saveBills(){
   const end=stopping&&(!old?.end||next<old.end)?next:old?.end??null;
   if(stopping&&db.billChecks.some(c=>c.id===old?.id&&c.month>=end))throw Error('後面的月份已有完成紀錄；請在最後一個已完成月份或之後停止。');
   const entry={id:old?.id??idFor(nextSeq()),name:$('bill-name').value.trim(),amount,start:old?.start??edit.month,
-   repeat:old?.repeat??$('bill-repeat').value==='monthly',end,track:$('bill-track').value==='track',skips:old?.skips??[]};
+   repeat:old?.repeat??$('bill-repeat').value==='monthly',end,track:old?.track??false,skips:old?.skips??[]};
   save({...db,bills:old?db.bills.map(b=>b.id===old.id?entry:b):[...db.bills,entry]});
  }else if(edit.key==='billImport'){
   const entries=C.billImport($('bill-paste').value),existing=new Set(C.billsFor(db,edit.month).map(b=>b.name)),startSeq=nextSeq();
@@ -787,10 +803,10 @@ function saveBills(){
   $('edit').close();render();flash('已新增 '+news.length+' 項'+(entries.length>news.length?'，略過同名項目':''));return;
  }else{
   const month=edit.month,item=C.billsFor(db,month).find(b=>b.id===edit.id),date=$('bill-date').value;
-  if(!item||item.complete||item.track)throw Error('這個項目不需再新增支出。');
+  if(!item||item.entry||C.billAccounting(db,month).matches.has(item.id))throw Error('這個項目已記支出。');
   if(date.slice(0,7)!==month||date>today())throw Error('請填本月的實際支出日期，不能填未來日期。');
   const seq=nextSeq(),r={id:idFor(seq),seq,date,type:'out',cat:$('bill-cat').value,amount:C.money($('bill-paid').value),note:edit.name};
-  save({...db,personal:[...db.personal,r],billChecks:[...db.billChecks,{id:item.id,month,entry:r.id}]});
+  save({...db,personal:[...db.personal,r],billChecks:[...db.billChecks.filter(c=>c.id!==item.id||c.month!==month),{id:item.id,month,entry:r.id}]});
   $('edit').close();render();flash('已記支出並標為完成');return;
  }
  $('edit').close();render();flash('已更新帳單清單');
@@ -809,38 +825,41 @@ async function undoBillEntry(item,month){
  }catch(err){flash(err.message);}
 }
 function billAction(b){
- const month=billMonth(),id=b.dataset.billToggle||b.dataset.billEdit||b.dataset.billPay||b.dataset.billMenu||b.dataset.billUndo;
+ const month=billMonth(),id=b.dataset.billToggle||b.dataset.billEdit||b.dataset.billPay||b.dataset.billMenu||b.dataset.billUndo||b.dataset.billLink||b.dataset.billUnlink;
  const item=id?C.billsFor(db,month).find(x=>x.id===id):null;
  if(b.dataset.billMenu&&item){
-  const display=item.actual??item.amount,id=H(item.id);
+  const display=item.actual??item.amount,id=H(item.id),matched=C.billAccounting(db,month).matches.get(item.id);
   $('bill-menu-heading').textContent=item.name;
-  $('bill-menu-detail').textContent=(display===null?'金額未填':(item.actual!==null?'已記支出 ':'預計金額 ')+val(display))+' · '+(item.repeat?'每月':'單次')+(item.track?' · 只追蹤':'');
+  $('bill-menu-detail').textContent=(display===null?'金額未填':(item.actual!==null?'已記支出 ':'預計金額 ')+val(display))+' · '+(item.repeat?'每月':'單次')+(item.complete?' · 已勾選':' · 尚未勾選');
   $('bill-menu-actions').innerHTML=
-   (item.entry?'<button class="plain full" type="button" data-bill-entry="'+H(item.entry)+'">看已記支出</button>':!item.complete&&!item.track?'<button class="primary full" type="button" data-bill-pay="'+id+'">記支出</button>':'')+
+   ((item.entry||matched)?'<button class="plain full" type="button" data-bill-entry="'+H(item.entry||matched)+'">看已記支出</button>':'<button class="primary full" type="button" data-bill-pay="'+id+'">記實際支出</button>')+
    (item.entry?'<button class="plain full danger" type="button" data-bill-undo="'+id+'">撤銷這筆入帳</button>':
     item.complete?'<button class="plain full" type="button" data-bill-toggle="'+id+'">取消勾選</button>':'')+
+   (item.entry?'<button class="plain full" type="button" data-bill-unlink="'+id+'">解除連結（保留已記支出）</button>':'<button class="plain full" type="button" data-bill-link="'+id+'">連結已記支出</button>')+
    '<button class="plain full" type="button" data-bill-edit="'+id+'">編輯項目</button>'+
    '<button class="plain full danger" type="button" data-bill-hide="'+id+'">從本月移除</button>';
   $('bill-menu').showModal();return;
  }
  if(b.dataset.billUndo&&item?.entry){void undoBillEntry(item,month);return;}
+ if(b.dataset.billUnlink&&item?.entry){save({...db,billChecks:db.billChecks.filter(c=>c.id!==item.id||c.month!==month)});render();flash('已解除連結及勾選，原本實際支出保留');return;}
+ if(b.dataset.billLink&&item&&!item.entry){openBillLink(item);return;}
  if(b.dataset.billHide||b.dataset.billRestore){
   const hide=!!b.dataset.billHide,target=b.dataset.billHide||b.dataset.billRestore;
   const bill=C.billsFor(db,month).find(x=>x.id===target);if(!bill)return;
   const next=(bill.skips||[]).filter(x=>x!==month);
   if(hide)next.push(month);
   save({...db,bills:db.bills.map(x=>x.id===target?{...x,skips:next}:x)});
-  render();flash(hide?'已從本月移除，支出與其他月份不變':'已加回本月清單');return;
+  render();flash(hide?'已從本月移除，實際入帳與其他月份不變':'已加回本月清單');return;
  }
  if(Object.hasOwn(b.dataset,'billNew'))openBill();
  else if(Object.hasOwn(b.dataset,'billImport'))openBillImport();
  else if(b.dataset.billEdit&&item)openBill(item);
- else if(b.dataset.billPay&&item&&!item.complete&&!item.track)openBillExpense(item);
+ else if(b.dataset.billPay&&item&&!item.entry&&!C.billAccounting(db,month).matches.has(item.id))openBillExpense(item);
  else if(b.dataset.billEntry){tab='personal';months.personal=month;render();openForm('',b.dataset.billEntry);}
  else if(b.dataset.billToggle&&item&&!item.entry){
   const rest=db.billChecks.filter(x=>x.id!==id||x.month!==month);
   save({...db,billChecks:item.complete?rest:[...rest,{id,month,entry:null}]});
-  render();[...document.querySelectorAll('[data-bill-toggle]')].find(el=>el.dataset.billToggle===id)?.focus({preventScroll:true});flash(item.complete?'已取消完成':'已標為完成，沒有新增支出');
+  render();[...document.querySelectorAll('[data-bill-toggle]')].find(el=>el.dataset.billToggle===id)?.focus({preventScroll:true});flash(item.complete?'已取消完成':'已標為完成；有金額即納入個人支出');
  }
 }
 function openClosing(){
@@ -882,7 +901,7 @@ $('entry').addEventListener('submit',e=>{
   }catch(err){$('form-error').textContent=err.message}
   return;
  }
- if(['billForm','billImport','billExpense'].includes(edit.key)){try{saveBills()}catch(err){$('form-error').textContent=err.message}return;}
+ if(['billForm','billImport','billExpense','billLink'].includes(edit.key)){try{saveBills()}catch(err){$('form-error').textContent=err.message}return;}
  if(['closingForm','payments'].includes(edit.key)){try{saveSpecial()}catch(err){$('form-error').textContent=err.message}return;}
  if(edit.key==='stall'&&entryType()==='daily'&&!edit.id){
   try{
