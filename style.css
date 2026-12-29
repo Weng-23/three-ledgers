@@ -160,3 +160,6 @@ dialog{width:min(30rem,calc(100% - 1.3rem));max-height:calc(100dvh - 1.2rem);bor
 /* Keep the original 1x mobile composition and avoid focus-triggered zoom. */
 html,body{-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:pan-x pan-y}
 input,select,textarea{font-size:max(16px,1em)}
+
+/* Personal monthly income total, separate from balance. */
+.hero-income-total{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem .7rem;border-top:1px solid #ffffff30;padding:.5rem 0;margin:.4rem 0;color:#f5fbf2;font-size:.88rem}.hero-income-total b{font-size:1.1rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}

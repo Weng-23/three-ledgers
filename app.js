@@ -163,7 +163,7 @@ function stallHero(net,extra){
 function cashView(){
  const business=tab==='stall',x=business?C.cash(db[tab],months[monthKey()]):C.personalCash(db,months[monthKey()]),daily=business?C.stallDailyMonth(db.stallDaily,months.stall):null;
  const rows=business?stallDailyRows(x.rows):x.rows.map(e=>row(H(C.cashCategory(db,e.cat)),H(e.date)+(e.note?'　'+H(e.note):'')+travelNote(e),(e.type==='out'?'−':'+')+val(e.amount),e.id,e.type==='out'?'bad':'good')).join('');
- return monthbar()+(business?stallHero(x.net,daily):top('','本月結餘',val(x.net),'個人收入＋'+H(C.secondaryName(db))+'收入，扣除個人支出（含打勾帳單），不含攤販與股票交易'))+
+ return monthbar()+(business?stallHero(x.net,daily):'<section class="hero personal-hero"><p>本月結餘</p><strong>'+val(x.net)+'</strong><div class="hero-income-total"><span>所有人收入合計</span><b>'+val(x.income)+'</b></div><small>個人收入＋'+H(C.secondaryName(db))+'收入，扣除個人支出（含打勾帳單），不含攤販與股票交易</small></section>')+
  (business?'<div class="stats">'+metric('營業收入',val(x.income))+metric('營業支出',val(x.out))+
  metric('早班營收',val(x.shiftIncome.early))+metric('晚班營收',val(x.shiftIncome.late))+'</div>'+
  (x.shiftIncome.unassigned?'<p class="hint">營業收入含未分班 '+val(x.shiftIncome.unassigned)+'。可點舊紀錄補選班別。</p>':''):
