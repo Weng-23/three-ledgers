@@ -678,13 +678,13 @@ function previewBrokerFee(){
   out.textContent='預估券商手續費 '+val(fee)+'（'+cfg.rate+'%，最低 '+val(cfg.minimum)+'）';
  }catch(err){out.textContent=err.message}
 }
-$('fields').addEventListener('click',e=>{
+$('fields').addEventListener('click',async e=>{
  if(e.target.id!=='save-fee-settings'||!['stocks','jointStocks'].includes(edit.key))return;
  const note=$('fee-settings-note');
  try{
   const cfg=feeConfig(),key=feeSettingsKey(edit.key);
   if(cfg){localStorage.setItem(key,JSON.stringify(cfg));note.textContent='已儲存這本帳的預設。下次新增買賣會自動帶入。';}
-  else{localStorage.removeItem(key);note.textContent='已清除這本帳的預設。';}
+  else{if(localStorage.getItem(key)&&!await confirmAction('確定清除這本帳的券商手續費預設？已記的交易不會改變。','確認清除',true))return;localStorage.removeItem(key);note.textContent='已清除這本帳的預設。';}
  }catch(err){note.textContent=err.message}
 });
 function currentSaleTax(){
@@ -737,10 +737,23 @@ $('fields').addEventListener('change',e=>{
  if(edit.key==='personal'&&['type','cat','fx-currency'].includes(e.target.id))travelFields();
  if(edit.key==='stall'&&e.target.id==='type')stallShiftFields();
 });
-function confirmAction(question,btn){
- $('confirm-text').textContent=question;$('confirm-go').textContent=btn;
- const d=$('confirm');d.returnValue='';return new Promise(r=>{d.addEventListener('close',()=>r(d.returnValue==='yes'),{once:true});d.showModal()});
+// Only the explicit confirmation button may approve a destructive action.
+let confirming=false;
+function confirmAction(question,btn,destructive=false){
+ const d=$('confirm'),go=$('confirm-go'),cancel=$('confirm-cancel');
+ if(confirming||d.open)return Promise.resolve(false);
+ confirming=true;
+ $('confirm-title').textContent=destructive?'請再次確認':'請確認';
+ $('confirm-text').textContent=question;go.textContent=btn;
+ go.classList.toggle('confirm-destructive',destructive);
+ d.returnValue='cancel';
+ return new Promise(r=>{
+  d.addEventListener('close',()=>{confirming=false;r(d.returnValue==='yes')},{once:true});
+  try{d.showModal();cancel.focus()}catch(err){confirming=false;r(false)}
+ });
 }
+$('confirm-cancel').onclick=()=>{if($('confirm').open)$('confirm').close('cancel')};
+$('confirm-go').onclick=()=>{if($('confirm').open)$('confirm').close('yes')};
 function showEdit(title,fields,rem=false){
  $('edit-title').textContent=title;$('fields').innerHTML=fields;$('form-error').textContent='';$('remove').classList.toggle('hide',!rem);$('edit').showModal();
 }
@@ -816,7 +829,7 @@ function nextMonth(month){
 }
 async function undoBillEntry(item,month){
  const id=item.entry;
- if(!id||!await confirmAction('撤銷「'+item.name+'」的 '+val(item.actual)+' 入帳？這筆會從 '+month+' 的個人支出移除，帳單回到待完成。這只是改帳，不會撤銷實際付款。','確認撤銷入帳'))return;
+ if(!id||!await confirmAction('撤銷「'+item.name+'」的 '+val(item.actual)+' 入帳？這筆會從 '+month+' 的個人支出移除，帳單回到待完成。這只是改帳，不會撤銷實際付款。','確認撤銷入帳',true))return;
  try{
   const fresh=C.billsFor(db,month).find(b=>b.id===item.id);
   if(fresh?.entry!==id||fresh.actual!==item.actual)throw Error('支出已變動，請重新確認。');
@@ -824,7 +837,7 @@ async function undoBillEntry(item,month){
   render();flash('已撤銷這筆入帳，帳單回到待完成');
  }catch(err){flash(err.message);}
 }
-function billAction(b){
+async function billAction(b){
  const month=billMonth(),id=b.dataset.billToggle||b.dataset.billEdit||b.dataset.billPay||b.dataset.billMenu||b.dataset.billUndo||b.dataset.billLink||b.dataset.billUnlink;
  const item=id?C.billsFor(db,month).find(x=>x.id===id):null;
  if(b.dataset.billMenu&&item){
@@ -840,12 +853,13 @@ function billAction(b){
    '<button class="plain full danger" type="button" data-bill-hide="'+id+'">從本月移除</button>';
   $('bill-menu').showModal();return;
  }
- if(b.dataset.billUndo&&item?.entry){void undoBillEntry(item,month);return;}
- if(b.dataset.billUnlink&&item?.entry){save({...db,billChecks:db.billChecks.filter(c=>c.id!==item.id||c.month!==month)});render();flash('已解除連結及勾選，原本實際支出保留');return;}
+ if(b.dataset.billUndo&&item?.entry){await undoBillEntry(item,month);return;}
+ if(b.dataset.billUnlink&&item?.entry){if(!await confirmAction('確定解除「'+item.name+'」的連結及勾選？原本實際支出會保留。','確認解除',true))return;save({...db,billChecks:db.billChecks.filter(c=>c.id!==item.id||c.month!==month)});render();flash('已解除連結及勾選，原本實際支出保留');return;}
  if(b.dataset.billLink&&item&&!item.entry){openBillLink(item);return;}
  if(b.dataset.billHide||b.dataset.billRestore){
   const hide=!!b.dataset.billHide,target=b.dataset.billHide||b.dataset.billRestore;
   const bill=C.billsFor(db,month).find(x=>x.id===target);if(!bill)return;
+  if(hide&&!await confirmAction('確定從 '+month+' 移除「'+bill.name+'」？本月清單列計會移除，已實際入帳的支出與其他月份保留。','確認移除',true))return;
   const next=(bill.skips||[]).filter(x=>x!==month);
   if(hide)next.push(month);
   save({...db,bills:db.bills.map(x=>x.id===target?{...x,skips:next}:x)});
@@ -943,12 +957,17 @@ $('entry').addEventListener('submit',e=>{
 });
 $('cancel').onclick=()=>$('edit').close();
 $('remove').onclick=async()=>{
+ if(!edit?.id||confirming)return;
  const x={...edit};
  if(x.key==='billForm'){
-  if(!await confirmAction('移除這個單次帳單項目？已記的個人支出不會刪除。','移除項目'))return;
+  const bill=db.bills.find(b=>b.id===x.id);if(!bill)return;
+  if(!await confirmAction('確定刪除單次帳單「'+bill.name+'」？已記的個人支出不會刪除。','確認刪除',true))return;
   try{save({...db,bills:db.bills.filter(b=>b.id!==x.id),billChecks:db.billChecks.filter(c=>c.id!==x.id)});$('edit').close();render();flash('已移除帳單項目');}catch(err){flash(err.message)}return;
  }
- if(!await confirmAction('刪除這筆紀錄？這個動作不能復原。','刪除紀錄'))return;
+ const record=db[x.key]?.find(r=>r.id===x.id);if(!record)return;
+ const label=record.name||record.code||record.partner||record.cat||record.title||sheetLabels[x.key]||'紀錄';
+ const details=[record.date,label,record.amount!==undefined?val(record.amount):record.qty!==undefined?record.qty+' 股':record.price!==undefined?val(record.price):''].filter(Boolean).join(' · ');
+ if(!await confirmAction('確定刪除這筆紀錄？\n'+details+'\n刪除後無法復原。','確認刪除',true))return;
  try{save({...db,[x.key]:db[x.key].filter(r=>r.id!==x.id)});$('edit').close();render();flash('已刪除')}catch(err){$('form-error').textContent=err.message}
 };
 $('main').addEventListener('change',async e=>{
@@ -992,16 +1011,16 @@ $('main').addEventListener('change',async e=>{
  const f=e.target.files?.[0];e.target.value='';if(!f)return;
  try{if(f.size>12000000)throw Error('檔案過大。');const newDb=C.validate(JSON.parse(await f.text()));
   const count=Object.values(newDb).filter(Array.isArray).reduce((n,x)=>n+x.length,0);
-  if(!await confirmAction('這份備份有 '+count+' 筆，還原會取代目前所有帳本及合資紀錄。請先確認已備份現有資料。','取代並還原'))return;
+  if(!await confirmAction('這份備份有 '+count+' 筆，還原會取代目前所有帳本及合資紀錄。請先確認已備份現有資料。','取代並還原',true))return;
   save(newDb,true);render();flash('備份已還原');}catch(err){flash('還原失敗：'+err.message);}
 });
-$('bill-menu').addEventListener('click',e=>{
+$('bill-menu').addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  $('bill-menu').close();
  if(b.id==='bill-menu-close')return;
- try{billAction(b)}catch(err){flash(err.message);}
+ try{await billAction(b)}catch(err){flash(err.message);}
 });
-$('main').addEventListener('click',e=>{
+$('main').addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  if(Object.hasOwn(b.dataset,'refreshquotes')){refreshMarket(true);return;}
  if(Object.hasOwn(b.dataset,'autoquotes')){autoQuotes=!autoQuotes;try{localStorage.setItem(autoQuoteKey,autoQuotes?'on':'off')}catch{}render();if(autoQuotes)refreshMarket(true);return;}
@@ -1012,7 +1031,7 @@ $('main').addEventListener('click',e=>{
    '<p class="hint">輸入名稱後，會同時用在收入卡片及薪資分類。不會改變原有紀錄的金額。</p>');
   return;
  }
- if(Object.keys(b.dataset).some(k=>k.startsWith('bill'))){try{billAction(b)}catch(err){flash(err.message)}return;}
+ if(Object.keys(b.dataset).some(k=>k.startsWith('bill'))){try{await billAction(b)}catch(err){flash(err.message)}return;}
  if(b.dataset.period){
   if(b.dataset.period==='year'&&overviewMode==='month')overviewYear=months.overview.slice(0,4);
   overviewMode=b.dataset.period;render();document.querySelector('[data-period="'+overviewMode+'"]').focus();return;
@@ -1037,7 +1056,7 @@ $('main').addEventListener('click',e=>{
  if(Object.hasOwn(b.dataset,'closemonth'))openClosing();
  if(Object.hasOwn(b.dataset,'unclose')){
   const month=months.jointStocks;
-  confirmAction('取消本月結算確認？試算仍會保留，原本確認的應分金額會解除鎖定。','解除確認').then(ok=>{
+  confirmAction('取消本月結算確認？試算仍會保留，原本確認的應分金額會解除鎖定。','解除確認',true).then(ok=>{
    if(!ok)return;try{save({...db,closings:db.closings.filter(x=>x.month!==month)});render();flash('已解除結算確認');}catch(err){flash(err.message)}
   });
  }
