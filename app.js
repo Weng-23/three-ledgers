@@ -133,7 +133,7 @@ function billsPanel(month){
  const accounting=C.billAccounting(db,month),entries=C.billsFor(db,month),hidden=entries.filter(b=>b.skips?.includes(month));
  const list=entries.filter(b=>!b.skips?.includes(month)),done=list.filter(x=>x.complete).length;
  return '<section class="panel bills-panel"><div class="between"><h2>個人帳單清單</h2><span class="tag">'+done+'／'+list.length+' 已完成</span></div>'+
- '<p class="hint bill-guide">已勾選且有金額才列入個人支出（含信用卡、股票等）。取消勾選即不列計；實際已入帳不重複加總。記支出、編輯或移除在「⋯」。</p>'+
+ '<p class="hint bill-guide">名稱末尾有「•」的帳單每月帶入固定金額；沒有「•」的新月份從 NT$0 開始。每月各自勾選，有金額才列入個人支出；已入帳不重複加總。記支出、編輯或移除在「⋯」。</p>'+
  '<div class="stats">'+metric('本月已勾選金額',val(accounting.checkedTotal))+metric('清單自動列計',val(accounting.amount))+'</div><div class="twocol"><button class="primary" type="button" data-bill-new>＋ 新增項目</button><button class="plain" type="button" data-bill-import>批次貼上</button></div>'+
  (list.length?list.map(b=>{
   const name=H(b.name),id=H(b.id),status=b.complete?'已完成':'待完成';
@@ -761,10 +761,10 @@ function openBill(item=null){
  const month=billMonth();
  edit={key:'billForm',id:item?.id,month};
  showEdit(item?'編輯帳單項目':'新增帳單項目',
-  '<p class="hint">'+H(month)+(item?'。編輯名稱或金額不會改動已記支出。每月項目金額為共用設定；已勾選且未另行入帳的月份會依此更新。':'。每月項目會自動出現在往後各月，完成記號每月各自計算。')+'</p>'+
+  '<p class="hint">'+H(month)+(item?'。名稱末尾加「•」代表固定金額（本月起帶入往後月份）；沒有「•」只修改所選月份金額。編輯過去月份僅調整該月金額，已記支出保留。':'。名稱末尾加「•」即每月帶入固定金額，沒有「•」則新月份從 0 開始。完成記號每月各自計算。')+'</p>'+
   inp('項目名稱','bill-name','text',item?.name??'','required maxlength="60" list="bill-suggestions"')+
   '<datalist id="bill-suggestions">'+['信貸','保險','電動車電池','電話費','網路費','水費','電費','信用卡帳單','房租＋管理費','學貸','股票'].map(x=>'<option value="'+x+'"></option>').join('')+'</datalist>'+
-  inp('預計金額（可留空）','bill-amount','text',item?.amount==null?'':moneyInput(item.amount),dollars)+
+  inp('本月金額（可留空）','bill-amount','text',item?.amount==null?'':moneyInput(item.amount),dollars)+
   (item?'<p class="hint">'+(item.repeat?'原設定：每月':'原設定：單次')+'</p>':sel('出現頻率','bill-repeat',[['monthly','每個月'],['once','只有這個月']],'monthly'))+
   
   (item?.repeat?sel('是否繼續列出','bill-stop',[['keep','維持原設定'],['stop','從下個月起不再列出']],'keep'):'')+
@@ -772,7 +772,7 @@ function openBill(item=null){
 }
 function openBillImport(){
  edit={key:'billImport',month:billMonth()};
- showEdit('批次加入每月項目','<p class="hint">從 '+H(edit.month)+' 起每月顯示。每行一筆，格式：名稱｜金額。沒有固定金額可留空；舊格式「只追蹤」仍可匯入。勾選後才列入支出。</p>'+
+ showEdit('批次加入每月項目','<p class="hint">從 '+H(edit.month)+' 起每月顯示。每行一筆，格式：名稱｜金額。名稱末尾有「•」才會每月帶入固定金額；其他項目只填本月。舊格式「只追蹤」仍可匯入。勾選後才列入支出。</p>'+
  '<label>貼上項目<textarea id="bill-paste" rows="8" maxlength="12000" required placeholder="水費&#10;網路費｜600&#10;信用卡帳單｜｜只追蹤"></textarea></label>');
 }
 function openBillExpense(item){
@@ -781,7 +781,7 @@ function openBillExpense(item){
  showEdit('記支出：'+item.name,'<p class="hint">會記入實際支出，並把本月項目標為完成；若已勾選，實際金額取代清單列計，不重複加總。若之前已記過，請改用「連結已記支出」。</p>'+
   inp('支出日期','bill-date','date',date,'required')+
   sel('支出分類','bill-cat',cashOpts('personal','out').filter(([k])=>k!=='國外旅遊'),'繳費')+
-  inp('實際金額','bill-paid','text',item.amount===null?'':moneyInput(item.amount),dollars+' required'));
+  inp('實際金額','bill-paid','text',!item.amount?'':moneyInput(item.amount),dollars+' required'));
 }
 function openBillLink(item){
  const month=billMonth(),used=new Set(db.billChecks.filter(c=>c.entry).map(c=>c.entry));
@@ -799,18 +799,19 @@ function saveBills(){
  }
 
  if(edit.key==='billForm'){
-  const old=db.bills.find(b=>b.id===edit.id),raw=$('bill-amount').value.trim(),amount=raw?C.money(raw):null;
+  const old=db.bills.find(b=>b.id===edit.id),raw=$('bill-amount').value.trim(),amount=raw?C.money(raw)||null:null;
   const stopping=$('bill-stop')?.value==='stop';
   const next=stopping?nextMonth(edit.month):null;
   const end=stopping&&(!old?.end||next<old.end)?next:old?.end??null;
   if(stopping&&db.billChecks.some(c=>c.id===old?.id&&c.month>=end))throw Error('後面的月份已有完成紀錄；請在最後一個已完成月份或之後停止。');
   const entry={id:old?.id??idFor(nextSeq()),name:$('bill-name').value.trim(),amount,start:old?.start??edit.month,
    repeat:old?.repeat??$('bill-repeat').value==='monthly',end,track:old?.track??false,skips:old?.skips??[]};
-  save({...db,bills:old?db.bills.map(b=>b.id===old.id?entry:b):[...db.bills,entry]});
+  const updated=C.editBillAmount(old,entry,edit.month,amount??0,db.billChecks,today().slice(0,7));
+  save({...db,bills:old?db.bills.map(b=>b.id===old.id?updated:b):[...db.bills,updated]});
  }else if(edit.key==='billImport'){
   const entries=C.billImport($('bill-paste').value),existing=new Set(C.billsFor(db,edit.month).map(b=>b.name)),startSeq=nextSeq();
   const news=[];for(const [i,e] of entries.entries()){if(existing.has(e.name))continue;
-   existing.add(e.name);news.push({...e,id:idFor(startSeq+i),start:edit.month,repeat:true,end:null});}
+   existing.add(e.name);news.push(C.editBillAmount(null,{...e,id:idFor(startSeq+i),start:edit.month,repeat:true,end:null},edit.month,e.amount??0,[]));}
   if(!news.length)throw Error('這些名稱本月已存在，沒有重複加入。');
   save({...db,bills:[...db.bills,...news]});
   $('edit').close();render();flash('已新增 '+news.length+' 項'+(entries.length>news.length?'，略過同名項目':''));return;
@@ -843,7 +844,7 @@ async function billAction(b){
  if(b.dataset.billMenu&&item){
   const display=item.actual??item.amount,id=H(item.id),matched=C.billAccounting(db,month).matches.get(item.id);
   $('bill-menu-heading').textContent=item.name;
-  $('bill-menu-detail').textContent=(display===null?'金額未填':(item.actual!==null?'已記支出 ':'預計金額 ')+val(display))+' · '+(item.repeat?'每月':'單次')+(item.complete?' · 已勾選':' · 尚未勾選');
+  $('bill-menu-detail').textContent=(display===null?'金額未填':(item.actual!==null?'已記支出 ':'預計金額 ')+val(display))+' · '+(item.repeat?(C.billFixed(item.name)?'每月固定金額':'每月變動金額'):'單次')+(item.complete?' · 已勾選':' · 尚未勾選');
   $('bill-menu-actions').innerHTML=
    ((item.entry||matched)?'<button class="plain full" type="button" data-bill-entry="'+H(item.entry||matched)+'">看已記支出</button>':'<button class="primary full" type="button" data-bill-pay="'+id+'">記實際支出</button>')+
    (item.entry?'<button class="plain full danger" type="button" data-bill-undo="'+id+'">撤銷這筆入帳</button>':

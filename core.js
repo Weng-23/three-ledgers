@@ -164,6 +164,62 @@ function validate(db){
  return out;
 }
 function billActive(b,month){return b.start<=month&&(b.repeat?(!b.end||month<b.end):b.start===month);}
+// A trailing dot marks a recurring fixed amount; no dot means a monthly amount.
+const billFixed=name=>/[•●‧·・]\s*$/.test(name);
+const billNameKey=name=>name.trim().replace(/\s*[•●‧·・]\s*$/,'').trim();
+const billAmountAt=(b,month)=>{
+ const override=b.monthlyAmounts?.find(x=>x.month===month);
+ if(override)return override.amount;
+ const rule=b.amountRules?.filter(x=>x.month<=month).at(-1);
+ return rule?rule.amount:b.amount;
+};
+function cleanBillAmounts(b,checks){
+ // v192 shared one amount across every month. Preserve that existing view through
+ // December 2026 (release month), plus any already checked later month.
+ const cutoff='2027-01',legacy=b.amountRules===undefined&&b.monthlyAmounts===undefined;
+ let rules=b.amountRules,monthly=b.monthlyAmounts;
+ if(legacy){
+  const start=b.start,carry=b.amount;
+  rules=[{month:start,amount:carry}];monthly=[];
+  if(b.repeat&&!billFixed(b.name)){
+   const switchAt=start<cutoff?cutoff:start;
+   if(switchAt===start){rules=[{month:start,amount:0}];monthly.push({month:start,amount:carry});}
+   else rules.push({month:switchAt,amount:0});
+   for(const c of checks)if(c&&c.id===b.id&&monthOk(c.month)&&c.month>=switchAt&&billActive(b,c.month)&&!monthly.some(x=>x.month===c.month))monthly.push({month:c.month,amount:carry});
+  }
+ }
+ const validateList=(arr,kind)=>{
+  req(Array.isArray(arr)&&arr.length<=25000,'帳單分月金額格式不正確。');
+  const seen=new Set();
+  return arr.map(x=>{
+   req(x&&monthOk(x.month)&&x.month>=b.start&&!seen.has(x.month)&&(x.amount===null||int(x.amount)),kind+'格式不正確。');
+   seen.add(x.month);return {month:x.month,amount:x.amount};
+  }).sort((a,b)=>a.month.localeCompare(b.month));
+ };
+ rules=validateList(rules,'固定金額設定');monthly=validateList(monthly,'單月金額');
+ req(rules.length>0&&rules[0].month===b.start,'帳單缺少起始金額設定。');
+ return {amountRules:rules,monthlyAmounts:monthly};
+}
+// For a fixed bill, change the default from the selected month onward. Preserve
+// earlier dates and later months which already have a check or explicit amount.
+// For a variable bill, a single month's edit must never carry to a later month.
+function editBillAmount(old,entry,month,amount,checks,currentMonth=month){
+ const fixed=entry.repeat&&billFixed(entry.name),modeChanged=!!old&&billFixed(old.name)!==billFixed(entry.name);
+ const rules=old?.amountRules??[{month:entry.start,amount:fixed?amount:0}];
+ const monthly=new Map((old?.monthlyAmounts??[]).map(x=>[x.month,x.amount]));
+ const effective=month<currentMonth?currentMonth:month;
+ // Past month edits are local. A change in the dot marker changes the default
+ // from the current/future month, never from a closed past month.
+ const changeDefault=entry.repeat&&(modeChanged||(fixed&&month>=currentMonth));
+ if(old&&changeDefault)for(const c of checks)if(c.id===old.id&&c.month>=effective&&c.month!==month&&billActive(old,c.month)&&!monthly.has(c.month))monthly.set(c.month,billAmountAt(old,c.month));
+ monthly.set(month,amount);
+ let next=rules;
+ if(changeDefault){
+  const defaultAmount=fixed?amount:0;
+  next=[...rules.filter(x=>x.month<effective),{month:effective,amount:defaultAmount},...(modeChanged?[]:rules.filter(x=>x.month>effective))];
+ }
+ return {...entry,amountRules:next,monthlyAmounts:[...monthly].map(([month,amount])=>({month,amount}))};
+}
 function validateBills(db,out){
  const bills=db.bills===undefined?[]:db.bills,checks=db.billChecks===undefined?[]:db.billChecks;
  req(Array.isArray(bills)&&bills.length<=2000&&Array.isArray(checks)&&checks.length<=25000,'帳單清單格式或筆數不正確。');
@@ -173,7 +229,7 @@ function validateBills(db,out){
    (b.end===null||(b.repeat&&monthOk(b.end)&&b.end>=b.start))&&(b.amount===null||int(b.amount,1))&&typeof b.track==='boolean','帳單名稱、月份或金額不正確。');
   const skips=b.skips===undefined?[]:b.skips;
   req(Array.isArray(skips)&&skips.length<=1500&&skips.every(m=>monthOk(m))&&new Set(skips).size===skips.length,'帳單略過月份不正確。');
-  const item={id:b.id,name:b.name.trim(),start:b.start,repeat:b.repeat,end:b.end,amount:b.amount,track:b.track,...(skips.length?{skips:[...skips]}:{})};
+  const item={id:b.id,name:b.name.trim(),start:b.start,repeat:b.repeat,end:b.end,amount:b.amount,track:b.track,...(skips.length?{skips:[...skips]}:{}),...cleanBillAmounts(b,checks)};
   byId.set(item.id,item);out.bills.push(item);
  }
  for(const c of checks){
@@ -193,7 +249,7 @@ function billsFor(db,month){
  const cash=new Map(db.personal.map(r=>[r.id,r]));
  return db.bills.filter(b=>billActive(b,month)).map(b=>{
   const check=checks.get(b.id),entry=check?.entry?cash.get(check.entry):null;
-  return {...b,complete:!!check,entry:entry?.id??null,actual:entry?.amount??null};
+  return {...b,amount:billAmountAt(b,month),complete:!!check,entry:entry?.id??null,actual:entry?.amount??null};
  });
 }
 // Include only checked bills with a positive amount. A linked cash record is already in personal.
@@ -202,9 +258,9 @@ function billAccounting(db,month){
  const matches=new Map(),additional=[];
  const expenses=db.personal.filter(r=>r.type==='out'&&r.date.slice(0,7)===month);
  for(const b of visible){
-  if(!b.complete||b.entry||b.amount===null)continue;
+  if(!b.complete||b.entry||!b.amount)continue;
   // Match an explicitly entered identical expense once, rather than double counting it.
-  const same=expenses.find(r=>!used.has(r.id)&&r.note.trim()===b.name&&r.amount===b.amount);
+  const same=expenses.find(r=>!used.has(r.id)&&billNameKey(r.note)===billNameKey(b.name)&&r.amount===b.amount);
   if(same){used.add(same.id);matches.set(b.id,same.id);continue;}
   additional.push({id:b.id,name:b.name,amount:b.amount,month});
  }
@@ -406,6 +462,6 @@ function csvRows(db,key,month){
  }
  return [['日期','類型','股票代號','中文名稱','股數','每股價格','費稅','股息或期初總成本','備註','證交稅','券商手續費'],...sorted(db[key]).map(r=>[r.date,trades[r.type],r.code,r.name,r.qty??'',v(r.price),v(r.fee),v(r.amount),r.note,v(r.tax),v(r.tax!==undefined?r.fee-r.tax:r.type==='buy'?r.fee:undefined)])];
 }
-root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,stallDailyMonth,annual,billsFor,billAccounting,personalCash,billImport,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseTripPocket,parseOpening,openHeader,csv,csvRows};
+root.BookCore={kinds,stallShifts,secondarySalary,secondaryName,cashCategory,trades,saleTax,knownTaxKind,brokerRate,brokerFee,fundingTypes,currencies,zeroDecimals,convertFx,empty,validate,portfolio,cash,cashDays,stallDailyMonth,annual,billsFor,billAccounting,personalCash,billImport,billFixed,billAmountAt,editBillAmount,money,moneySum,dateOk,monthOk,cmp,capital,splitAmount,jointMonth,settlement,parseTripPocket,parseOpening,openHeader,csv,csvRows};
 
 })(typeof module==='object'?module.exports:globalThis);
