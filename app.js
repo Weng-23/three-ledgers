@@ -324,12 +324,61 @@ function annualView(){
  brief('個人股票',r.stocks.realized+r.stocks.dividend,css(r.stocks.realized+r.stocks.dividend,true))+
  brief('合資股票',r.jointStocks.realized+r.jointStocks.dividend,css(r.jointStocks.realized+r.jointStocks.dividend,true))+'</dl></article>').join('')+'</div></section>';
 }
+// Derived on demand from the exact personal ledger totals; never writes or changes entries.
+function smartMonthData(m){
+ const t=C.personalCash(db,m),acct=C.billAccounting(db,m),groups=new Map(),linked=new Map();
+ for(const b of C.billsFor(db,m)){
+  if(!b.complete||b.skips?.includes(m))continue;
+  const id=b.entry||acct.matches.get(b.id);
+  if(id&&!linked.has(id))linked.set(id,b);
+ }
+ const add=(key,label,amount)=>{
+  const prev=groups.get(key);
+  groups.set(key,{label,amount:(prev?.amount||0)+amount});
+ };
+ for(const r of t.rows)if(r.type==='out'){
+  const b=linked.get(r.id);
+  if(b)add('bill:'+b.id,'帳單｜'+b.name,r.amount);
+  else add('cat:'+r.cat,C.cashCategory(db,r.cat),r.amount);
+ }
+ for(const b of t.billRows)add('bill:'+b.id,'帳單｜'+b.name,b.amount);
+ return {t,groups,has:!!(t.rows.length||t.billRows.length)};
+}
+function smartMonthPanel(month){
+ const [y,m]=month.split('-').map(Number);
+ if(y===1900&&m===1)return '<section class="panel"><h2>智慧月結</h2><p class="hint">已到最早可選月份，無上月可比較。</p></section>';
+ const prior=(m===1?y-1:y)+'-'+String(m===1?12:m-1).padStart(2,'0');
+ const a=smartMonthData(month),b=smartMonthData(prior),ready=a.has&&b.has;
+ const signed=n=>(n>0?'+':n<0?'−':'')+val(Math.abs(n));
+ const cls=(n,expense=false)=>n===0?'':((expense?n<0:n>0)?'good':'bad');
+ const change=(n,previous,expense=false)=>ready?'<b class="'+cls(n-previous,expense)+'">'+signed(n-previous)+'</b>':'<b class="muted">—</b>';
+ const display=(x,has)=>has?val(x):'尚無紀錄';
+ const row=(name,key,expense=false)=>'<div class="smart-row"><strong>'+name+'</strong><span>'+display(b.t[key],b.has)+'</span><span>'+display(a.t[key],a.has)+'</span><span>'+change(a.t[key],b.t[key],expense)+'</span></div>';
+ const keys=new Set([...a.groups.keys(),...b.groups.keys()]);
+ const changes=[...keys].map(k=>{
+  const current=a.groups.get(k),old=b.groups.get(k);
+  return {label:current?.label||old.label,now:current?.amount||0,prev:old?.amount||0,delta:(current?.amount||0)-(old?.amount||0)};
+ }).filter(r=>r.delta).sort((x,y)=>Math.abs(y.delta)-Math.abs(x.delta)||x.label.localeCompare(y.label,'zh-Hant'));
+ const line=r=>'<div class="smart-driver"><div><strong>'+H(r.label)+'</strong><small>'+val(r.prev)+' → '+val(r.now)+'</small></div><b class="'+cls(r.delta,true)+'">'+signed(r.delta)+'</b></div>';
+ const up=changes.filter(r=>r.delta>0),down=changes.filter(r=>r.delta<0);
+ const group=(title,list)=>list.length?'<h3>'+title+'</h3>'+list.slice(0,3).map(line).join('')+(list.length>3?'<details><summary>其餘 '+(list.length-3)+' 項</summary>'+list.slice(3).map(line).join('')+'</details>':''):'';
+ let note='';
+ if(!ready)note='<p class="hint">兩個月份都要有實際入帳紀錄，才能比較；空白月份不視為零支出。</p>';
+ else if(month>=today().slice(0,7))note='<p class="hint">所選月份可能尚未結束；比較的是已記錄金額，不代表整月最終結果。</p>';
+ const summary=ready?'<p class="smart-insight">個人支出較上月'+(a.t.out>b.t.out?'增加 '+val(a.t.out-b.t.out):a.t.out<b.t.out?'減少 '+val(b.t.out-a.t.out):'持平')+'，結餘'+(a.t.net>b.t.net?'增加 '+val(a.t.net-b.t.net):a.t.net<b.t.net?'減少 '+val(b.t.net-a.t.net):'持平')+'。</p>':'';
+ return '<section class="panel smart-month"><div class="between"><h2>智慧月結</h2><span class="tag">個人收支</span></div>'+
+ '<div class="smart-table" role="table" aria-label="個人收支月對月比較"><div class="smart-row smart-head"><span>項目</span><span>'+H(prior)+'</span><span>'+H(month)+'</span><span>變動</span></div>'+
+ row('總收入','income')+row('總支出','out',true)+row('結餘','net')+'</div>'+summary+note+
+ (ready?'<h2>支出變動明細</h2>'+(changes.length?group('增加最多',up)+group('減少最多',down):'<p class="hint">目前各項支出沒有變動。</p>'):'')+
+ '<p class="hint">依現有入帳紀錄比較，含已勾選且有金額的帳單；已列入實際支出的帳單不重複計算。不包含攤販、股票交易及未勾選帳單。</p></section>';
+}
+
 function overviewView(){
  if(overviewMode==='year')return overviewTabs()+annualView();
  const month=months.overview,c=C.personalCash(db,month),s=C.cash(db.stall,month);
  const cashPanel=(key,title,x)=>'<section class="panel"><div class="between"><h2>'+title+'</h2><button class="plain" type="button" data-jump="'+key+'">看明細</button></div><div class="stats">'+metric(key==='personal'?'收入合計':'收入',val(x.income))+metric('支出',val(x.out))+metric(key==='stall'?'營業淨利':'結餘',val(x.net),css(x.net))+(key==='stall'?metric('銷售日',num(x.days)+' 天'):'')+'</div></section>';
  return overviewTabs()+monthbar()+top('','各帳各算',H(month),'個人支出含已勾選帳單金額；股票交易與合資資產仍分帳。')+
- cashPanel('personal','個人收支',c)+cashPanel('stall','攤販營運',s)+investmentSummary(month,false);
+ cashPanel('personal','個人收支',c)+smartMonthPanel(month)+cashPanel('stall','攤販營運',s)+investmentSummary(month,false);
 }
 function backupView(){
  return top('','資料留在本機','備份三本帳','不需綁銀行、券商或匯入舊試算表。')+

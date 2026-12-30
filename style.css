@@ -166,3 +166,18 @@ input,select,textarea{font-size:max(16px,1em)}
 
 /* Destructive confirmation: safe default, separate explicit red action. */
 #confirm-text{white-space:pre-line;overflow-wrap:anywhere;line-height:1.5;margin:.7rem 0 1rem}#confirm-go.confirm-destructive{background:#982820;color:#fff}#confirm .twocol button{min-height:48px}
+
+/* Monthly comparison: compact, no sideways scrolling on iPhone. */
+.smart-month .smart-table{margin:.75rem 0}
+.smart-month .smart-row{display:grid;grid-template-columns:.68fr 1fr 1fr 1fr;gap:.32rem;align-items:center;padding:.65rem 0;border-bottom:1px solid var(--line);font-size:.82rem}
+.smart-month .smart-row>*{min-width:0;overflow-wrap:anywhere;text-align:right}
+.smart-month .smart-row>:first-child{text-align:left}
+.smart-month .smart-head{padding:.35rem 0;color:var(--muted);font-size:.72rem}
+.smart-month .smart-insight{background:#e6eee2;border-radius:.65rem;padding:.7rem;font-size:.9rem;font-weight:700}
+.smart-month h3{margin:.85rem 0 .25rem;color:var(--muted);font-size:.86rem}
+.smart-month .smart-driver{display:flex;gap:.6rem;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding:.58rem 0}
+.smart-month .smart-driver>div{min-width:0;overflow-wrap:anywhere}
+.smart-month .smart-driver small{display:block;color:var(--muted);font-size:.75rem}
+.smart-month .smart-driver>b{flex:0 1 auto;min-width:0;overflow-wrap:anywhere;text-align:right;font-size:.92rem}
+.smart-month details summary{padding:.55rem 0;font-weight:700;font-size:.82rem;color:var(--accent);cursor:pointer}
+.smart-month h2:not(:first-child){margin-top:.9rem}
